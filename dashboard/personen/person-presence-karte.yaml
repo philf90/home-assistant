@@ -104,8 +104,23 @@
 #
 # Bewegungsspur: Tippen oeffnet ein browser_mod-Popup mit der Strecke der
 # laufenden bzw. letzten Abwesenheit, auf Strassen eingerastet, und dem
-# Tagesprofil (zweiter Reiter, siehe unten); Halten oeffnet wie bisher den
-# Standard-Dialog (more-info). Titel ist der Name der Person,
+# Tagesprofil (Schalter Heute / 24 Std, siehe unten); Halten oeffnet wie bisher
+# den Standard-Dialog (more-info).
+#
+# Raeume im Popup (seit 28.11.2026): Oben "Unterwegs | Gesundheit", darunter im
+# Raum Unterwegs ein Dreier-Schalter "Letzte Strecke · Heute · 24 Std" (frueher
+# Reiter Letzte Strecke / Tagesprofil plus Umschalter Heute / 24 Std neben der
+# Info-Zeile). Strecken und Gesundheitswerte werden nicht gemischt: Unterwegs
+# zeigt nur Wege, Halte und Karte, Gesundheit keine Wege und keine Karte. Die
+# Zusammenfassung ("8,4 km · 2 Wege · 1 Halt") und Meldungen stehen in der
+# kleinen Zeile des Popup-Kopfs, Legende und Hinweise klein unten links auf der
+# Karte (die Legende nur bei geschaetzten Abschnitten). So bleibt die Karte so
+# gross wie vorher. Den Raum Gesundheit sieht nur die Person selbst (Attribut
+# user_id) und nur mit variables.gesundheit; er zeigt Schritte, Bewegung und
+# Training gegen ihre Ziele, die Nacht mit Phasen, die Erholung und einen Link
+# zur Gesundheit-View, jede Zeile nur mit vorhandenem Sensor. Regeln wie in
+# gesundheit-view.yaml (Code in der Bibliothek, sp.gesundheit). Anzeigeregel,
+# kein Zugriffsschutz: Die Werte sind fuer jeden Benutzer der Instanz abrufbar. Titel ist der Name der Person,
 # darunter ein Kopf: Icon-Kachel und Punkt in der Statusfarbe wie das Badge der
 # Karte, "Zuhause seit 09:54" bzw. "Unterwegs seit 09:37", unterwegs "Letzte
 # Position vor 3 Min". Das "seit" kommt aus der Historie (48 h, Bibliothek
@@ -174,8 +189,8 @@
 # Hellgrau mit dunklem Rand. Die Kartenebenen nehmen keine Theme-Variablen; im
 # hellen Modus bleiben sie in den dunklen Werten. Die Karte selbst folgt dem
 # Hell/Dunkel des Themes (Vektorkacheln der Integration map_tiles, ab 2026.9).
-# Reiter "Tagesprofil" (ueber der Karte, neben "Letzte Strecke"): alle Wege seit
-# Mitternacht, umschaltbar auf die letzten 24 Stunden. Grundlage sind dieselben
+# Tagesprofil (Schalter "Heute" bzw. "24 Std" neben "Letzte Strecke"): alle Wege
+# seit Mitternacht bzw. der letzten 24 Stunden. Grundlage sind dieselben
 # 48 h Historie und dieselben Regeln (Filter, Ausreisser, Einrasten).
 #   - Aufenthalt: mindestens 10 min innerhalb von 150 m, oder eine Meldeluecke
 #     ab 10 min mit hoechstens 300 m Ortswechsel (iOS meldet im Stand teils
@@ -207,8 +222,8 @@
 #     Abfahrt: Beginnt ein Weg mit einer Luecke, gilt der naechste Punkt minus
 #     Fahrzeit laut Valhalla (das iPhone meldet im Stand nichts); ein
 #     Aufenthalt endet mit dieser Abfahrt.
-#   Sichtbar ist der Reiter nur fuer die Person selbst: Attribut user_id der
-#   Person gleich dem angemeldeten Benutzer. Variable tag_fuer der
+#   Sichtbar sind "Heute" und "24 Std" nur fuer die Person selbst: Attribut
+#   user_id der Person gleich dem angemeldeten Benutzer. Variable tag_fuer der
 #   Personenkarte: eigene (Standard) oder alle. Andere sehen nur die letzte
 #   Strecke, wie bisher. Das ist eine Anzeigeregel, kein Zugriffsschutz: Die
 #   Historie ist fuer jeden Benutzer der Instanz abrufbar.
@@ -232,6 +247,26 @@ cards:
       geocoded_entity: sensor.iphone_geocoded_location
       activity_entity: sensor.iphone_activity
       places_prefix: sensor.places_bewohner
+      # Raum Gesundheit im Popup, nur fuer die Person selbst. Jede Zeile nur mit
+      # vorhandenem Sensor; weglassen = kein Raum Gesundheit. Ziele optional.
+      gesundheit:
+        schritte: sensor.iphone_health_steps
+        schritte_ziel: input_number.ziel_schritte
+        bewegung: sensor.iphone_active_energy
+        bewegung_ziel: input_number.ziel_aktive_energie
+        training: sensor.iphone_training_7_tage
+        training_ziel: input_number.ziel_training_woche
+        schlaf: sensor.iphone_sleep_duration
+        schlaf_tief: sensor.iphone_deep_sleep
+        schlaf_kern: sensor.iphone_core_sleep
+        schlaf_rem: sensor.iphone_rem_sleep
+        schlaf_wach: sensor.iphone_awake
+        schlaf_nacht: input_datetime.schlaf_letzte_nacht
+        erholung: sensor.erholung_signale
+        erholung_werte: sensor.erholung_abweichende_werte
+        # Link unten im Raum; nur eine Route, deren Konten die Person einschliessen
+        # (design/routen.yaml, Klasse person)
+        ansicht: /dashboard-home/gesundheit
       avatar_fallback: linear-gradient(160deg,#4a5a74,#33404f)
       # Reiter Tagesprofil im Popup: eigene = nur die Person selbst, alle = jeder
       tag_fuer: eigene
@@ -298,6 +333,7 @@ cards:
                       const gruen = 'var(--nachtblau-gruen, #a6d49e)';
                       const blau = 'var(--nachtblau-blau, #7fb3d5)';
                       const rot = 'var(--nachtblau-rot, #f0736a)';
+                      const rose = 'var(--nachtblau-rose, #e6a0c4)';
                       const text = 'var(--nachtblau-text, #f2f5f8)';
                       const sek = 'var(--nachtblau-text-sekundaer, #8794a5)';
                       const esc = (v) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -308,41 +344,65 @@ cards:
                       const zone = !home && !weg && !unbekannt;
                       const farbe = home ? gruen : (zone ? blau : (weg ? rot : sek));
                       const status = home ? 'Zuhause' : (weg ? 'Unterwegs' : (unbekannt ? 'Ort unbekannt' : esc(raw)));
+                      const eid = e ? e.entity_id : '';
                       // "seit": Bibliothek window.__nachtblauKopf aus der Personenkarte (Erklaerung
                       // dort, Abschnitt "Seit wann"). Die Karte laedt sie vor dem Popup; fehlt sie
                       // doch, gilt last_changed. kp.zeige schreibt den Text nach, sobald die
                       // Historie da ist.
                       const kp = window.__nachtblauKopf;
+                      if (kp) kp.karten.add(this);
+                      if (kp && e && !unbekannt) kp.stand(this._hass || hass, e);
                       const uhr = (t) => {
                         if (kp) return kp.uhr(t);
                         const d = new Date(t);
                         return d.toLocaleDateString('de-DE', { weekday: 'short' }).replace('.', '') + ' ' + d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
                       };
-                      let seit = '';
-                      if (e && !unbekannt) {
-                        if (kp) { kp.karten.add(this); seit = kp.text(kp.stand(this._hass || hass, e)); }
-                        else if (!isNaN(Date.parse(e.last_changed))) seit = 'seit ' + uhr(Date.parse(e.last_changed));
-                      }
-                      const seitHtml = e && !unbekannt ? ` <span data-pk-seit="${esc(e.entity_id)}">${esc(seit)}</span>` : '';
-                      const posT = e ? Date.parse(e.last_updated) : NaN;
-                      const min = isNaN(posT) ? null : Math.max(0, Math.floor((Date.now() - posT) / 60000));
-                      const alter = min === null ? '' : (min < 1 ? 'gerade eben' : (min < 60 ? `vor ${min} Min` : 'um ' + uhr(posT)));
-                      const zeile2 = weg && alter ? `Letzte Position ${alter}` : '';
                       const zweiZeilen = 'overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;text-wrap:balance;';
-                      return `
-                        <div style="display:flex;align-items:center;gap:12px;min-width:0;text-align:left;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,'Helvetica Neue',Arial,sans-serif;">
-                          <div style="width:42px;height:42px;flex:none;border-radius:13px;display:grid;place-items:center;color:${farbe};background:color-mix(in srgb, ${farbe} 16%, transparent);border:1px solid color-mix(in srgb, ${farbe} 24%, transparent);">
-                            <ha-icon icon="mdi:map-marker-path" style="--mdc-icon-size:22px;--ha-icon-display:block;width:22px;height:22px;display:block;margin:0;"></ha-icon>
-                          </div>
+                      const kachel = (f, icon) => `<div style="width:42px;height:42px;flex:none;border-radius:13px;display:grid;place-items:center;color:${f};background:color-mix(in srgb, ${f} 16%, transparent);border:1px solid color-mix(in srgb, ${f} 24%, transparent);">
+                            <ha-icon icon="${icon}" style="--mdc-icon-size:22px;--ha-icon-display:block;width:22px;height:22px;display:block;margin:0;"></ha-icon></div>`;
+                      const marke = (f) => `<span style="width:7px;height:7px;flex:none;border-radius:50%;background:${f};box-shadow:0 0 0 3px color-mix(in srgb, ${f} 18%, transparent);"></span>`;
+                      const rahmen = (inhalt) => `<div style="display:flex;align-items:center;gap:12px;min-width:0;text-align:left;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,'Helvetica Neue',Arial,sans-serif;">${inhalt}</div>`;
+                      const grossLabel = (t) => `<span style="font-size:11.5px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:${sek};">${t}</span>`;
+                      // Zwei Raeume (Strecke im Popup, Abschnitt "Raeume"): Raum und Zusammenfassung
+                      // stehen in window.__nachtblauSpur.ansicht[<person>]. Die Strecke ruft nach
+                      // einem Wechsel this.__pkBau auf; button-card zeichnet ohne
+                      // Zustandsaenderung nicht neu (shouldUpdate).
+                      const bau = () => {
+                        const ans = ((window.__nachtblauSpur || {}).ansicht || {})[eid] || {};
+                        if (ans.raum === 'g') {
+                          return rahmen(`${kachel(rose, 'mdi:heart-pulse')}
+                            <div style="min-width:0;display:grid;gap:2px;">
+                              ${grossLabel('Gesundheit')}
+                              <span style="display:flex;align-items:center;gap:7px;min-width:0;font-size:15.5px;font-weight:700;line-height:1.2;color:${text};">${marke(rose)}<span>${ans.stand ? 'Heute bis ' + esc(ans.stand) : 'Heute'}</span></span>
+                            </div>`);
+                        }
+                        let seit = '';
+                        if (e && !unbekannt) {
+                          if (kp) seit = kp.text(kp.cache[eid]);
+                          else if (!isNaN(Date.parse(e.last_changed))) seit = 'seit ' + uhr(Date.parse(e.last_changed));
+                        }
+                        const seitHtml = e && !unbekannt ? ` <span data-pk-seit="${esc(eid)}">${esc(seit)}</span>` : '';
+                        const posT = e ? Date.parse(e.last_updated) : NaN;
+                        const min = isNaN(posT) ? null : Math.max(0, Math.floor((Date.now() - posT) / 60000));
+                        const alter = min === null ? '' : (min < 1 ? 'gerade eben' : (min < 60 ? `vor ${min} Min` : 'um ' + uhr(posT)));
+                        const zeile2 = weg && alter ? `Letzte Position ${alter}` : '';
+                        // Kleine Zeile: Zusammenfassung der gewaehlten Strecke ("8,4 km · 2 Wege
+                        // · 1 Halt"), bis sie da ist die bisherige Ueberschrift
+                        const label = ans.text
+                          ? `<span style="font-size:12px;line-height:1.3;color:${sek};${zweiZeilen}">${esc(ans.text)}</span>`
+                          : grossLabel(home ? 'Letzte Strecke' : 'Strecke seit Aufbruch');
+                        return rahmen(`${kachel(farbe, 'mdi:map-marker-path')}
                           <div style="min-width:0;display:grid;gap:2px;">
-                            <span style="font-size:11.5px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:${sek};">${home ? 'Letzte Strecke' : 'Strecke seit Aufbruch'}</span>
+                            ${label}
                             <span style="display:flex;align-items:center;gap:7px;min-width:0;font-size:15.5px;font-weight:700;line-height:1.2;color:${text};">
-                              <span style="width:7px;height:7px;flex:none;border-radius:50%;background:${farbe};box-shadow:0 0 0 3px color-mix(in srgb, ${farbe} 18%, transparent);"></span>
+                              ${marke(farbe)}
                               <span style="min-width:0;${zweiZeilen}">${status}${seitHtml}</span>
                             </span>
                             ${zeile2 ? `<span style="font-size:12.5px;line-height:1.25;color:${sek};">${zeile2}</span>` : ''}
-                          </div>
-                        </div>`;
+                          </div>`);
+                      };
+                      this.__pkBau = bau;
+                      return `<div data-pk-kopf="${esc(eid)}">${bau()}</div>`;
                     ]]]]
               # Strecke: laufende bzw. letzte Abwesenheit, auf Strassen eingerastet
               # (Valhalla ueber rest_command.valhalla_trace, bewegungsspur-konfig.yaml).
@@ -356,6 +416,9 @@ cards:
                   aktivitaet: '[[[ return variables.activity_entity || ""; ]]]'
                   # Places-Praefix: Ortsnamen fuer Aufenthalte ohne Zone (Tagesliste)
                   places: '[[[ return variables.places_prefix || ""; ]]]'
+                  # Raum Gesundheit: Sensoren der Person (variables.gesundheit der
+                  # Personenkarte) als JSON-Text, im Popup wieder gelesen
+                  gesundheit: '[[[ return JSON.stringify(variables.gesundheit || {}); ]]]'
                 show_name: false
                 show_state: false
                 show_icon: false
@@ -381,9 +444,10 @@ cards:
                   spur: |
                     [[[[
                       // Bibliothek, einmal pro Seite. VERSION bei jeder Aenderung erhoehen.
-                      const VERSION = 16;
+                      const VERSION = 17;
                       if (!window.__nachtblauSpur || window.__nachtblauSpur.version !== VERSION) {
-                        const sp = { version: VERSION, cache: {} };
+                        // ansicht[<person>]: Raum (u/g), Zusammenfassung und Stand fuer den Popup-Kopf
+                        const sp = { version: VERSION, cache: {}, ansicht: (window.__nachtblauSpur && window.__nachtblauSpur.ansicht) || {} };
                         const LUECKE = 120;    // s: groessere Abstaende gelten als geschaetzt
                         const GENAU = 50;      // m: ungenauere Punkte (Netzortung) fallen weg
                         const FENSTER = 48;    // h Historie (deckt Letzte Strecke, Heute und 24 Std)
@@ -889,16 +953,102 @@ cards:
                             <span style="display:inline-flex;align-items:center;gap:6px;">${strich(false)}gemessen</span>
                             <span style="display:inline-flex;align-items:center;gap:6px;">${strich(true)}geschätzt, Lücke über 2 Min</span></div>`;
                         const hinweis = (fehler, gesamt) => fehler ? `<div style="color:var(--nachtblau-amber, #e6b566);">Einrasten bei ${fehler} von ${gesamt} Abschnitten fehlgeschlagen, dort ungefilterte Linie.</div>` : '';
+                        // Raeume (seit 28.11.2026): Die Zusammenfassung ("8,4 km · 2 Wege · 1 Halt")
+                        // und Meldungen stehen in der kleinen Zeile des Popup-Kopfs (eigene Karte im
+                        // Popup, this.__pkBau), Legende und Hinweise klein unten links auf der Karte.
+                        // Die Legende erscheint nur, wenn es geschaetzte Abschnitte gibt.
+                        sp.kopf = (eid) => {
+                          const kp = window.__nachtblauKopf;
+                          if (!kp) return;
+                          kp.karten.forEach((k) => {
+                            if (!k.isConnected || !k.shadowRoot || !k.__pkBau) return;
+                            const el = k.shadowRoot.querySelector('[data-pk-kopf]');
+                            if (el && el.dataset.pkKopf === eid) el.innerHTML = k.__pkBau();
+                          });
+                        };
+                        sp.melde = (ui, text) => {
+                          const a = sp.ansicht[ui.eid] || (sp.ansicht[ui.eid] = {});
+                          if (a.text === text) return;
+                          a.text = text;
+                          sp.kopf(ui.eid);
+                        };
+                        sp.legende = (ui, html) => {
+                          ui.legende.innerHTML = html;
+                          ui.legende.style.display = html ? 'block' : 'none';
+                        };
+                        // Raum Gesundheit: Werte der Person gegen ihr Ziel, keine Wege und keine Karte.
+                        // Regeln wie in der Gesundheit-View (gesundheit-view.yaml): Tageszaehler
+                        // (Schritte, Bewegung) nur mit Meldung von heute, sonst 0 (TAGESZAEHLER VOM
+                        // VORTAG); Schlaf nur nach einer heute angekommenen Nacht (NAECHTE OHNE UHR),
+                        // schlaf_nacht darf ein input_datetime (Attribut timestamp) oder ein
+                        // Zeitstempel-Sensor sein; Erholung 0 Gruen "typisch", 1 Amber, ab 2 Koralle,
+                        // immer mit Text (ERHOLUNGS-AMPEL). Farben wie die Ringe und der Schlafbalken
+                        // der View: Schritte Blau, Bewegung Rot, Training Gruen; Tief Violett, Kern
+                        // Blau, REM Tuerkis hell, Wach Amber. Jede Zeile nur mit konfiguriertem und
+                        // vorhandenem Sensor; ohne Ziel steht der Wert ohne Balken.
+                        sp.gesundheit = (ui, hass) => {
+                          const g = ui.gesCfg, S = hass.states;
+                          const heuteTxt = new Date().toDateString();
+                          const zahl = (id) => { const o = id && S[id]; const v = o ? parseFloat(o.state) : NaN; return isNaN(v) ? null : v; };
+                          const tag = (id) => { const o = id && S[id]; const v = o ? parseFloat(o.state) : NaN; if (isNaN(v)) return null; return new Date(o.last_updated).toDateString() === heuteTxt ? v : 0; };
+                          const de = (v) => Math.round(v).toLocaleString('de-DE');
+                          const hm = (m) => { const r = Math.round(m); return `${Math.floor(r / 60)}:${String(r % 60).padStart(2, '0')}`; };
+                          const C = { blau: 'var(--nachtblau-blau, #7fb3d5)', rot: 'var(--nachtblau-rot, #f0736a)', gruen: 'var(--nachtblau-gruen, #a6d49e)', violett: 'var(--nachtblau-violett, #b399d4)', tuerkis: 'var(--nachtblau-tuerkis-hell, #77d4d0)', amber: 'var(--nachtblau-amber, #e6b566)', koralle: 'var(--nachtblau-koralle, #e7936e)', text: 'var(--nachtblau-text, #f2f5f8)', sek: 'var(--nachtblau-text-sekundaer, #8794a5)' };
+                          const KACHEL = 'border-radius:12px;padding:10px 11px;background:rgba(255,255,255,0.028);border:1px solid rgba(255,255,255,0.06);display:grid;gap:6px;';
+                          const kopfZ = (l, rechts) => `<div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:12.5px;color:${C.sek};"><span style="min-width:0;">${l}</span>${rechts}</div>`;
+                          const wert = (v, z) => `<b style="font-size:15px;font-weight:700;color:${C.text};font-variant-numeric:tabular-nums;white-space:nowrap;">${v}${z ? ` <small style="font-size:11.5px;color:${C.sek};font-weight:500;">${z}</small>` : ''}</b>`;
+                          const balken = (teile, h) => `<div style="height:${h || 6}px;border-radius:3px;background:rgba(255,255,255,0.06);overflow:hidden;display:flex;">${teile.map(([q, c]) => `<i style="display:block;height:100%;width:${Math.max(0, Math.min(100, q))}%;background:${c};"></i>`).join('')}</div>`;
+                          const unter = (t) => `<div style="font-size:11.5px;line-height:1.3;color:${C.sek};">${t}</div>`;
+                          const zeilen = [];
+                          const gegenZiel = (label, v, zielId, einheit, farbe) => {
+                            const z = zahl(zielId);
+                            zeilen.push(`<div style="${KACHEL}">${kopfZ(label, wert(de(v), z ? `/ ${de(z)}${einheit ? ' ' + einheit : ''}` : einheit))}${z ? balken([[v / z * 100, farbe]]) : ''}</div>`);
+                          };
+                          const st = tag(g.schritte); if (st !== null) gegenZiel('Schritte', st, g.schritte_ziel, '', C.blau);
+                          const be = tag(g.bewegung); if (be !== null) gegenZiel('Bewegung', be, g.bewegung_ziel, 'kcal', C.rot);
+                          const tr = zahl(g.training); if (tr !== null) gegenZiel('Training 7 Tage', tr, g.training_ziel, 'min', C.gruen);
+                          if (g.schlaf && S[g.schlaf]) {
+                            const n = g.schlaf_nacht && S[g.schlaf_nacht];
+                            const ts = n && n.attributes ? n.attributes.timestamp : null;
+                            const nT = n ? (typeof ts === 'number' ? ts * 1000 : Date.parse(n.state)) : NaN;
+                            const heute = !isNaN(nT) && new Date(nT).toDateString() === heuteTxt;
+                            const dauer = heute ? zahl(g.schlaf) : null;
+                            const ph = [['Tief', g.schlaf_tief, C.violett], ['Kern', g.schlaf_kern, C.blau], ['REM', g.schlaf_rem, C.tuerkis], ['Wach', g.schlaf_wach, C.amber]]
+                              .map(([l, id, c]) => [l, zahl(id), c]).filter((x) => x[1] !== null && x[1] > 0);
+                            const summe = ph.reduce((a, x) => a + x[1], 0);
+                            const nachtUhr = heute ? new Date(nT).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) : '';
+                            zeilen.push(`<div style="${KACHEL}">${kopfZ(heute ? `Nacht · angekommen ${nachtUhr}` : 'Nacht', wert(dauer !== null ? hm(dauer) : '–', dauer !== null ? 'Schlaf' : ''))}${heute && summe ? balken(ph.map(([, m, c]) => [m / summe * 100, c]), 8) + unter(ph.map(([l, m]) => `${l} ${hm(m)}`).join(' · ')) : (heute ? '' : unter('Noch keine Nacht von heute'))}</div>`);
+                          }
+                          if (g.erholung && S[g.erholung]) {
+                            const n = parseInt(S[g.erholung].state, 10);
+                            if (!isNaN(n)) {
+                              const c = n === 0 ? C.gruen : (n === 1 ? C.amber : C.koralle);
+                              const chip = `<span style="display:inline-flex;align-items:center;font-size:12px;font-weight:700;border-radius:8px;padding:3px 8px;white-space:nowrap;color:${c};background:color-mix(in srgb, ${c} 12%, transparent);border:1px solid color-mix(in srgb, ${c} 24%, transparent);">${n === 0 ? 'typisch' : n + ' auffällig'}</span>`;
+                              const w = g.erholung_werte && S[g.erholung_werte] ? String(S[g.erholung_werte].state) : '';
+                              const namen = w && !['keine', 'unknown', 'unavailable', ''].includes(w.trim().toLowerCase()) ? unter('Auffällig: ' + sp.esc(w)) : '';
+                              zeilen.push(`<div style="${KACHEL}">${kopfZ('Erholung', chip)}${namen}</div>`);
+                            }
+                          }
+                          if (g.ansicht) zeilen.push(`<div style="text-align:right;"><button type="button" data-ansicht style="font:600 12.5px ${SCHRIFT};color:${C.blau};background:none;border:0;padding:6px 4px;cursor:pointer;">Zur Gesundheit-View →</button></div>`);
+                          ui.ges.innerHTML = zeilen.length ? zeilen.join('') : `<div style="font-size:12.5px;color:${C.sek};padding:4px;">Keine Gesundheitswerte verfügbar.</div>`;
+                          // Stand fuer den Kopf: juengste Meldung eines Sensors von heute
+                          const zeiten = Object.entries(g).filter(([k, id]) => k !== 'ansicht' && typeof id === 'string' && S[id])
+                            .map(([, id]) => Date.parse(S[id].last_updated)).filter((t) => !isNaN(t) && new Date(t).toDateString() === heuteTxt);
+                          const a = sp.ansicht[ui.eid] || (sp.ansicht[ui.eid] = {});
+                          const stand = zeiten.length ? new Date(Math.max(...zeiten)).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) : '';
+                          if (a.stand !== stand) { a.stand = stand; sp.kopf(ui.eid); }
+                        };
                         // Reiter "Letzte Strecke"
                         sp.letzte = async (hass, st, z, ui) => {
                           const a = sp.abwesenheit(z);
                           ui.liste.style.display = 'none';
                           if (a.pkt.length < 2) {
                             if (st.stand !== 'leer') { sp.zeichne(st, [], [], [], []); st.m.autoFit = true; st.stand = 'leer'; }
-                            ui.info.innerHTML = a.laufend ? 'Seit dem Aufbruch noch keine genauen Punkte.' : `Keine Strecke in den letzten ${FENSTER} Stunden.`;
+                            sp.melde(ui, a.laufend ? 'Seit dem Aufbruch noch keine genauen Punkte.' : `Keine Strecke in den letzten ${FENSTER} Stunden.`);
+                            sp.legende(ui, '');
                             return a.laufend;
                           }
-                          if (!st.stand.startsWith('letzte')) ui.info.innerHTML = 'Strecke wird eingerastet …';
+                          if (!st.stand.startsWith('letzte')) sp.melde(ui, 'Strecke wird eingerastet …');
                           const s = await sp.rechne(hass, a.pkt, ui.akt);
                           // Neu zeichnen und einpassen nur bei neuen Punkten, sonst bleibt der Ausschnitt
                           const stand = 'letzte|' + schluessel(a.pkt);
@@ -912,7 +1062,8 @@ cards:
                           if (zusatz.startsWith('davon')) teile.push(zusatz);
                           if (s.kmGeschaetzt >= 0.05) teile.push(`${zusatz.startsWith('davon') ? '' : 'davon '}${kmTxt(s.kmGeschaetzt)} geschätzt`);
                           teile.push(`${a.pkt.length} Punkte`);
-                          ui.info.innerHTML = `<div>${teile.join(' · ')}</div>${legende}${hinweis(s.fehler, s.auftraege)}`;
+                          sp.melde(ui, teile.join(' · '));
+                          sp.legende(ui, (s.kmGeschaetzt >= 0.05 ? legende : '') + hinweis(s.fehler, s.auftraege));
                           return a.laufend;
                         };
                         // Reiter "Tagesprofil": alle Fahrten seit Mitternacht bzw. der letzten
@@ -922,15 +1073,14 @@ cards:
                           const mitternacht = new Date(); mitternacht.setHours(0, 0, 0, 0);
                           const start = ui.zeitraum === '24' ? Date.now() / 1000 - 86400 : mitternacht.getTime() / 1000;
                           const tg = sp.tag(z, start);
-                          const umschalter = [['heute', 'Heute'], ['24', '24 Std']].map(([k, t]) => `<button type="button" data-zeitraum="${k}" style="font:600 11.5px ${SCHRIFT};padding:4px 10px;border-radius:7px;border:1px solid rgba(255,255,255,0.08);cursor:pointer;background:${k === ui.zeitraum ? FLAECHE : 'transparent'};color:${k === ui.zeitraum ? HELL : GRAU};">${t}</button>`).join('');
-                          const kopf = (text) => `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;"><span style="min-width:0;">${text}</span><span style="display:inline-flex;gap:4px;flex:none;">${umschalter}</span></div>`;
                           if (!tg.fahrten.length) {
                             if (st.stand !== 'leer') { sp.zeichne(st, [], [], [], []); st.m.autoFit = true; st.stand = 'leer'; }
-                            ui.info.innerHTML = kopf(ui.zeitraum === '24' ? 'Keine Wege in den letzten 24 Stunden.' : 'Heute noch keine Wege.');
+                            sp.melde(ui, ui.zeitraum === '24' ? 'Keine Wege in den letzten 24 Stunden.' : 'Heute noch keine Wege.');
+                            sp.legende(ui, '');
                             ui.liste.style.display = 'none';
                             return tg.laufend;
                           }
-                          if (!st.stand.startsWith('tag')) ui.info.innerHTML = kopf('Wege werden eingerastet …');
+                          if (!st.stand.startsWith('tag')) sp.melde(ui, 'Wege werden eingerastet …');
                           const erg = [];
                           for (const f of tg.fahrten) erg.push(await sp.rechne(hass, f.pkt, ui.akt));
                           const fest = erg.flatMap((s) => s.fest), gesch = erg.flatMap((s) => s.geschaetzt);
@@ -1029,14 +1179,17 @@ cards:
                           const nurAuto = erg.every((x) => hauptArt(x) === 'auto');
                           const teile = [kmTxt(km), nurAuto ? `${n} ${n === 1 ? 'Fahrt' : 'Fahrten'}` : `${n} ${n === 1 ? 'Weg' : 'Wege'}`];
                           if (h) teile.push(`${h} ${h === 1 ? 'Halt' : 'Halte'}`);
-                          ui.info.innerHTML = kopf(teile.join(' · ')) + legende + hinweis(fehler, gesamt);
+                          sp.melde(ui, teile.join(' · '));
+                          sp.legende(ui, (erg.some((x) => x.kmGeschaetzt >= 0.05) ? legende : '') + hinweis(fehler, gesamt));
                           return tg.laufend;
                         };
                         sp.zeige = async (hass, st, ui) => {
                           const tag = ui.modus === 'tag';
                           ui.kasten.style.maxHeight = tag ? HOCH_TAG : HOCH_LETZTE;
+                          // Dreier-Schalter: Letzte Strecke, Heute (ab Mitternacht), 24 Std
+                          const wahl = tag ? ui.zeitraum : 'letzte';
                           ui.reiter.querySelectorAll('[data-modus]').forEach((b) => {
-                            const an = b.dataset.modus === ui.modus;
+                            const an = b.dataset.modus === wahl;
                             b.style.background = an ? FLAECHE : 'transparent';
                             b.style.color = an ? HELL : GRAU;
                           });
@@ -1055,19 +1208,22 @@ cards:
                             const st = await sp.karte(ui.kasten, eid);
                             return await sp.zeige(hass, st, ui);
                           } catch (e) {
-                            ui.info.innerHTML = `<span style="color:var(--nachtblau-amber, #e6b566);">Strecke nicht verfügbar: ${sp.esc(e && e.message ? e.message : e)}</span>`;
+                            sp.melde(ui, 'Strecke nicht verfügbar');
+                            sp.legende(ui, `<span style="color:var(--nachtblau-amber, #e6b566);">${sp.esc(e && e.message ? e.message : e)}</span>`);
                             return false;
                           }
                         };
                         // Start je Popup-Karte; unterwegs jede Minute neu, solange das Popup offen ist.
-                        // Den Reiter "Tagesprofil" sieht nur die Person selbst (user_id der Person =
-                        // angemeldeter Benutzer), mit tag_fuer: alle jeder.
-                        sp.start = (karte, eid, h0, tagFuer, aktEid, ortPfx) => {
+                        // Den Dreier-Schalter (Letzte Strecke, Heute, 24 Std) sieht die Person selbst
+                        // (user_id der Person = angemeldeter Benutzer), mit tag_fuer: alle jeder; ohne
+                        // ihn gibt es nur die letzte Strecke. Den Raum-Schalter (Unterwegs |
+                        // Gesundheit) sieht nur die Person selbst und nur mit variables.gesundheit.
+                        sp.start = (karte, eid, h0, tagFuer, aktEid, ortPfx, gesJson) => {
                           const r = karte.shadowRoot;
                           const q = (s) => r && r.querySelector(s);
-                          const ui = { kasten: q('[data-spur-karte]'), info: q('[data-spur-info]'), liste: q('[data-spur-liste]'), reiter: q('[data-spur-reiter]'), modus: 'letzte', zeitraum: 'heute', z: [], akt: [], aktEid, ortPfx, orte: [], eintraege: [] };
+                          const ui = { eid, kasten: q('[data-spur-karte]'), legende: q('[data-spur-legende]'), liste: q('[data-spur-liste]'), reiter: q('[data-spur-reiter]'), raumEl: q('[data-spur-raum]'), rahmen: q('[data-spur-rahmen]'), ges: q('[data-spur-gesundheit]'), modus: 'letzte', zeitraum: 'heute', raum: 'u', z: [], akt: [], aktEid, ortPfx, orte: [], eintraege: [], gesCfg: {} };
                           const wurzel = q('[data-spur]');
-                          if (!ui.kasten || !ui.info || !ui.liste || !ui.reiter || !wurzel) return;
+                          if (!ui.kasten || !ui.legende || !ui.liste || !ui.reiter || !ui.raumEl || !ui.rahmen || !ui.ges || !wurzel) return;
                           // button-card (7.0.1, src/action-handler.ts) ruft auf seiner ha-card bei
                           // touchend preventDefault. Der Browser erzeugt dann fuer den Finger keinen
                           // click: Reiter, Umschalter, Liste und das Antippen der Karte reagierten auf
@@ -1077,7 +1233,13 @@ cards:
                           const hass = () => karte._hass || h0;
                           const person = hass().states[eid];
                           const ich = hass().user;
-                          if (tagFuer === 'alle' || (person && ich && person.attributes.user_id === ich.id)) ui.reiter.style.display = 'flex';
+                          const eigen = !!(person && ich && person.attributes.user_id === ich.id);
+                          ui.tagSichtbar = tagFuer === 'alle' || eigen;
+                          if (ui.tagSichtbar) ui.reiter.style.display = 'flex';
+                          try { ui.gesCfg = JSON.parse(gesJson || '{}') || {}; } catch (e) { ui.gesCfg = {}; }
+                          if (eigen && Object.keys(ui.gesCfg).some((k) => k !== 'ansicht')) ui.raumEl.style.display = 'flex';
+                          sp.ansicht[eid] = { raum: 'u', text: 'Strecke wird geladen …', stand: '' };
+                          sp.kopf(eid);
                           let belegt = false;
                           const runde = async () => {
                             if (!ui.kasten.isConnected) { clearInterval(karte.__spurTakt); karte.__spurTakt = null; return; }
@@ -1093,13 +1255,47 @@ cards:
                             belegt = true;
                             try { await sp.zeige(hass(), ui.kasten.__spur, ui); } finally { belegt = false; }
                           };
+                          // Raum wechseln: Gesundheit blendet Schalter, Karte und Liste aus (keine
+                          // Wege, keine Karte) und zeichnet die Werte jede Minute neu, solange offen.
+                          // Zurueck in Unterwegs: Karte neu vermessen (war unsichtbar) und die
+                          // gewaehlte Strecke wie gehabt.
+                          const raum = (wert) => {
+                            ui.raum = wert;
+                            const g = wert === 'g';
+                            (sp.ansicht[eid] || (sp.ansicht[eid] = {})).raum = wert;
+                            ui.raumEl.querySelectorAll('[data-raum]').forEach((b) => {
+                              const an = b.dataset.raum === wert;
+                              b.style.background = an ? FLAECHE : 'transparent';
+                              b.style.color = an ? (g ? 'var(--nachtblau-rose, #e6a0c4)' : HELL) : GRAU;
+                            });
+                            ui.reiter.style.display = !g && ui.tagSichtbar ? 'flex' : 'none';
+                            ui.rahmen.style.display = g ? 'none' : 'block';
+                            ui.ges.style.display = g ? 'flex' : 'none';
+                            clearInterval(ui.gesTakt);
+                            if (g) {
+                              ui.liste.style.display = 'none';
+                              sp.gesundheit(ui, hass());
+                              ui.gesTakt = setInterval(() => {
+                                if (!ui.ges.isConnected || ui.raum !== 'g') { clearInterval(ui.gesTakt); return; }
+                                sp.gesundheit(ui, hass());
+                              }, 60000);
+                            } else {
+                              const st = ui.kasten.__spur;
+                              if (st && st.eng && st.eng._map && st.eng._map.resize) setTimeout(() => st.eng._map.resize(), 0);
+                              wechsel();
+                            }
+                            sp.kopf(eid);
+                          };
+                          ui.raumEl.addEventListener('click', (ev) => {
+                            const b = ev.target.closest('[data-raum]');
+                            if (b && b.dataset.raum !== ui.raum) raum(b.dataset.raum);
+                          });
                           ui.reiter.addEventListener('click', (ev) => {
                             const b = ev.target.closest('[data-modus]');
-                            if (b && b.dataset.modus !== ui.modus) { ui.modus = b.dataset.modus; wechsel(); }
-                          });
-                          ui.info.addEventListener('click', (ev) => {
-                            const b = ev.target.closest('[data-zeitraum]');
-                            if (b && b.dataset.zeitraum !== ui.zeitraum) { ui.zeitraum = b.dataset.zeitraum; wechsel(); }
+                            if (!b) return;
+                            const modus = b.dataset.modus === 'letzte' ? 'letzte' : 'tag';
+                            const zeitraum = b.dataset.modus === '24' ? '24' : 'heute';
+                            if (modus !== ui.modus || (modus === 'tag' && zeitraum !== ui.zeitraum)) { ui.modus = modus; ui.zeitraum = zeitraum; wechsel(); }
                           });
                           ui.liste.addEventListener('click', (ev) => {
                             const e = ev.target.closest('[data-eintrag]');
@@ -1109,6 +1305,14 @@ cards:
                             if (box.length === 1) st.eng._map.jumpTo({ center: [box[0][1], box[0][0]], zoom: 16 });
                             else sp.passe(st, box);
                           });
+                          // Link zur Gesundheit-View (gesundheit.ansicht): Popup schliessen, dann
+                          // navigieren wie das Frontend (history + location-changed)
+                          ui.ges.addEventListener('click', (ev) => {
+                            if (!ev.target.closest('[data-ansicht]') || !ui.gesCfg.ansicht) return;
+                            try { if (window.browser_mod) window.browser_mod.service('close_popup', {}); } catch (e) { /* Popup bleibt offen */ }
+                            history.pushState(null, '', ui.gesCfg.ansicht);
+                            window.dispatchEvent(new CustomEvent('location-changed', { detail: { replace: false } }));
+                          });
                           runde();
                         };
                         window.__nachtblauSpur = sp;
@@ -1116,15 +1320,24 @@ cards:
                       const sp = window.__nachtblauSpur;
                       if (!this.__spurGestartet) {
                         this.__spurGestartet = true;
-                        const karte = this, eid = entity.entity_id, h0 = hass, tagFuer = variables.tag_fuer || 'eigene', aktEid = variables.aktivitaet || '', ortPfx = variables.places || '';
-                        setTimeout(() => sp.start(karte, eid, h0, tagFuer, aktEid, ortPfx), 50);
+                        const karte = this, eid = entity.entity_id, h0 = hass, tagFuer = variables.tag_fuer || 'eigene', aktEid = variables.aktivitaet || '', ortPfx = variables.places || '', gesJson = variables.gesundheit || '{}';
+                        setTimeout(() => sp.start(karte, eid, h0, tagFuer, aktEid, ortPfx, gesJson), 50);
                       }
-                      const knopf = (modus, text) => `<button type="button" data-modus="${modus}" style="flex:1;font:600 12.5px -apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;padding:7px 4px;border:0;border-radius:9px;cursor:pointer;background:${modus === 'letzte' ? '#222b3c' : 'transparent'};color:${modus === 'letzte' ? '#f2f5f8' : '#8794a5'};">${text}</button>`;
+                      // Raeume: oben Unterwegs | Gesundheit (nur die Person selbst, mit
+                      // variables.gesundheit), darunter im Raum Unterwegs der Dreier-Schalter
+                      // Letzte Strecke · Heute · 24 Std. Legende und Hinweise klein auf der Karte.
+                      const SCHRIFT_K = "-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif";
+                      const knopf = (modus, text) => `<button type="button" data-modus="${modus}" style="flex:1;font:600 11.5px ${SCHRIFT_K};padding:5px 4px;border:0;border-radius:8px;cursor:pointer;background:${modus === 'letzte' ? '#222b3c' : 'transparent'};color:${modus === 'letzte' ? '#f2f5f8' : '#8794a5'};">${text}</button>`;
+                      const raumKnopf = (wert, icon, text) => `<button type="button" data-raum="${wert}" style="flex:1;display:flex;align-items:center;justify-content:center;gap:6px;font:600 12.5px ${SCHRIFT_K};padding:7px 4px;border:0;border-radius:9px;cursor:pointer;background:${wert === 'u' ? '#222b3c' : 'transparent'};color:${wert === 'u' ? '#f2f5f8' : '#8794a5'};"><ha-icon icon="${icon}" style="--mdc-icon-size:15px;--ha-icon-display:block;width:15px;height:15px;display:flex;flex:none;margin:0;"></ha-icon>${text}</button>`;
                       return `<div data-spur style="display:flex;flex-direction:column;gap:8px;text-align:left;white-space:normal;pointer-events:auto;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,'Helvetica Neue',Arial,sans-serif;">
-                        <div data-spur-reiter style="display:none;gap:4px;padding:3px;border-radius:12px;background:#10151d;">${knopf('letzte', 'Letzte Strecke')}${knopf('tag', 'Tagesprofil')}</div>
-                        <div data-spur-info style="min-height:16px;font-size:12.5px;line-height:1.35;color:var(--nachtblau-text-sekundaer, #8794a5);">Strecke wird geladen …</div>
-                        <div data-spur-karte style="width:100%;aspect-ratio:1 / 1;max-height:${sp.hochLetzte};border-radius:14px;overflow:hidden;background:#10151d;"></div>
+                        <div data-spur-raum style="display:none;gap:4px;padding:3px;border-radius:12px;background:#10151d;">${raumKnopf('u', 'mdi:map-marker-path', 'Unterwegs')}${raumKnopf('g', 'mdi:heart-pulse', 'Gesundheit')}</div>
+                        <div data-spur-reiter style="display:none;gap:3px;padding:3px;border-radius:10px;background:#10151d;">${knopf('letzte', 'Letzte Strecke')}${knopf('heute', 'Heute')}${knopf('24', '24 Std')}</div>
+                        <div data-spur-rahmen style="position:relative;">
+                          <div data-spur-karte style="width:100%;aspect-ratio:1 / 1;max-height:${sp.hochLetzte};border-radius:14px;overflow:hidden;background:#10151d;"></div>
+                          <div data-spur-legende style="display:none;position:absolute;left:8px;bottom:8px;max-width:calc(100% - 70px);padding:5px 8px;border-radius:9px;box-sizing:border-box;background:color-mix(in srgb, #10151d 85%, transparent);font-size:11.5px;line-height:1.35;color:var(--nachtblau-label, #b4c0cf);pointer-events:none;"></div>
+                        </div>
                         <div data-spur-liste style="display:none;flex-direction:column;gap:5px;max-height:104px;overflow-y:auto;font-size:12.5px;color:var(--nachtblau-text-sekundaer, #8794a5);"></div>
+                        <div data-spur-gesundheit style="display:none;flex-direction:column;gap:8px;"></div>
                       </div>`;
                     ]]]]
     hold_action:
