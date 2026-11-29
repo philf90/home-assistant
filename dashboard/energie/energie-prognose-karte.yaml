@@ -11,7 +11,7 @@
 #                (vor dem Einfuegen ersetzen, siehe README.md)
 # ============================================================================
 # Solarprognose im Nachtblau-Stil: Ertrag gegen Prognose fuer einen Tag, der
-# Tagesverlauf mit dem Sonnenstand, Ausblick und jedes Panel jetzt.
+# Tagesverlauf mit dem Sonnenstand und der Ausblick.
 #
 #   Kopf     Ertrag von der Prognose des gewaehlten Tages, rechts der Anteil
 #            in Prozent; fuer kommende Tage nur die Prognose und das Datum.
@@ -50,9 +50,10 @@
 #   Kacheln  Sonnenhoehe, Richtung, naechster Unter- oder Aufgang (sun.sun),
 #            darunter Rest heute, morgen und uebermorgen. Gelten immer fuer
 #            jetzt, unabhaengig vom gewaehlten Tag.
-#   Panels   Leistung jetzt je Eingang gegen die Prognose jetzt: Balken in
-#            Sonnengelb fuer den Ertrag, blauer Strich fuer die Prognose,
-#            beide auf dieselbe Skala (groesster Wert aller Panels).
+#   Panels   Der Block mit Leistung und Prognose jetzt je Panel ist am
+#            29.11.2026 entfallen: Beides steht seitdem in einer privaten
+#            Karte (nicht im Repo) neben dem Bild der Anlage. Fuer eine
+#            Anzeige je Panel: sensor.<panel>_power_production_now.
 #
 # Daten je Tag (variables.tagdaten, in Kopf und Verlauf):
 #   heute      Prognose aus den Sensoren ..._energy_production_today, Ertrag
@@ -93,8 +94,8 @@
 # Voraussetzung: custom:button-card (getestet v7.0.1) + card-mod (HACS),
 # Template energie_kopf aus energie-templates.yaml, Integration
 # Open-Meteo Solar Forecast (HACS) mit je einem Eintrag pro Panel,
-# Solarbank-Sensoren der Anker-Solix-Integration
-# (sensor.solarbank_3_e2700_pro_solar_pv1 bis pv4, ..._solarleistung) und
+# die Solarleistung der Anker-Solix-Integration
+# (sensor.solarbank_3_e2700_pro_solarleistung) und
 # die Tagessumme sensor.pv_anlage_taglicher_solarertrag.
 type: vertical-stack
 card_mod:
@@ -118,16 +119,12 @@ cards:
     panele: &prognose_panele
     - name: PV 1 Süd
       id: pv_1_sud
-      live: sensor.solarbank_3_e2700_pro_solar_pv1
     - name: PV 2 Süd
       id: pv_2_sud
-      live: sensor.solarbank_3_e2700_pro_solar_pv2
     - name: PV 3 Ost
       id: pv_3_ost
-      live: sensor.solarbank_3_e2700_pro_solar_pv3
     - name: PV 4 Ost
       id: pv_4_ost
-      live: sensor.solarbank_3_e2700_pro_solar_pv4
     tagdaten: &prognose_tagdaten |
       [[[
         // Gewaehlter Tag (offset -9 bis +7) und seine Daten, siehe Kopfkommentar.
@@ -465,47 +462,3 @@ cards:
       - text-align: left
     grid:
     - grid-template-areas: '"kacheln"'
-- type: custom:button-card
-  show_icon: false
-  show_name: false
-  show_label: false
-  show_state: false
-  variables:
-    panele: *prognose_panele
-  tap_action:
-    action: none
-  custom_fields:
-    panele: |
-      [[[
-        const g=(id)=>{ const s=states[id]; return s?parseFloat(s.state):NaN; };
-        const zeilen=variables.panele.map((p)=>({n:p.name,i:g(p.live),f:g('sensor.'+p.id+'_power_production_now')}));
-        const max=Math.max(1,...zeilen.map((z)=>Math.max(isNaN(z.i)?0:z.i,isNaN(z.f)?0:z.f)));
-        const w=(v)=>isNaN(v)?'–':Math.round(v);
-        const summe=(k)=>zeilen.reduce((a,z)=>a+(isNaN(z[k])?0:z[k]),0);
-        const sek='var(--nachtblau-text-sekundaer, #8794a5)';
-        const rows=zeilen.map((z)=>{
-          const pi=isNaN(z.i)?0:Math.min(100,z.i/max*100); const pf=(isNaN(z.f)||z.f<=0)?null:Math.min(100,z.f/max*100);
-          const strich=pf===null?'':`<div style="position:absolute;top:-3px;bottom:-3px;left:calc(${pf.toFixed(1)}% - 1px);width:2px;border-radius:1px;background:var(--nachtblau-blau, #7fb3d5);"></div>`;
-          return `<div style="display:grid;grid-template-columns:62px minmax(0,1fr) 76px;gap:10px;align-items:center;font-size:12.5px;color:var(--nachtblau-label, #b4c0cf);font-variant-numeric:tabular-nums;">
-            <span style="white-space:nowrap;">${z.n}</span>
-            <div style="position:relative;height:8px;border-radius:6px;background:var(--nachtblau-neutral-kachel, rgba(255, 255, 255, 0.05));">
-              <div style="height:100%;width:${pi.toFixed(1)}%;border-radius:6px;background:var(--nachtblau-sonnengelb-grafik, #e6c15a);"></div>${strich}</div>
-            <span style="text-align:right;white-space:nowrap;"><b style="color:var(--nachtblau-text, #f2f5f8);font-weight:700;">${w(z.i)}</b><span style="color:${sek};"> / ${w(z.f)} W</span></span></div>`; }).join('');
-        return `<div style="display:flex;flex-direction:column;gap:10px;">
-          <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;">
-            <span style="font-size:12px;color:${sek};">Jetzt · Ertrag / Prognose</span>
-            <span style="font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums;"><b style="color:var(--nachtblau-text, #f2f5f8);">${Math.round(summe('i'))}</b><span style="color:${sek};"> / ${Math.round(summe('f'))} W</span></span></div>${rows}</div>`;
-      ]]]
-  styles:
-    card:
-    - background: var(--nachtblau-unterkachel, rgba(255, 255, 255, 0.028))
-    - border: 1px solid var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06))
-    - border-radius: 16px
-    - box-shadow: none
-    - padding: 12px 14px
-    custom_fields:
-      panele:
-      - width: 100%
-      - text-align: left
-    grid:
-    - grid-template-areas: '"panele"'
