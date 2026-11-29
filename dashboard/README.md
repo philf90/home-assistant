@@ -24,7 +24,6 @@ Alle Karten, Views, Templates, Konfig-Dateien und Entwürfe nach Bereich. Titel,
 | [`energie-flow-karte.yaml`](energie/energie-flow-karte.yaml) | karte | Energiefluss – animiertes Diagramm mit Autarkie | button-card, card-mod | `sensor.pv_anlage_*` | aktiv |
 | [`energie-monatsbilanz-karte.yaml`](energie/energie-monatsbilanz-karte.yaml) | karte | Monatsbilanz Strom – Netzbezug, Solarertrag, Autarkie je Monat | apexcharts-card, auto-entities, button-card, card-mod | `sensor.pv_anlage_*` | aktiv |
 | [`energie-prognose-karte.yaml`](energie/energie-prognose-karte.yaml) | karte | Solarprognose | button-card, card-mod | `sensor.pv_anlage_*` | aktiv |
-| [`energie-solarbank-pv-karte.yaml`](energie/energie-solarbank-pv-karte.yaml) | karte | Solarbank & PV | button-card, card-mod | `sensor.pv_anlage_*` | aktiv |
 | [`energie-templates.yaml`](energie/energie-templates.yaml) | templates | Energie – button-card-Templates der Energie-View | – | `sensor.pv_anlage_*` | aktiv |
 | [`energie-verbraucher-karte.yaml`](energie/energie-verbraucher-karte.yaml) | karte | Verbraucher – Leistung, kWh heute und Anteil | button-card, card-mod | `sensor.pv_anlage_*` | aktiv |
 | [`energie-zaehler-karte.yaml`](energie/energie-zaehler-karte.yaml) | karte | Zaehler – Strom und Gas | button-card, card-mod | – | aktiv |
@@ -33,6 +32,7 @@ Alle Karten, Views, Templates, Konfig-Dateien und Entwürfe nach Bereich. Titel,
 | [`energie-diagramme-karte.yaml`](energie/archiv/energie-diagramme-karte.yaml) | karte | Energie-Diagramme – Sankey und Power-Flow | button-card, card-mod, power-flow-card-plus, sankey-chart | `sensor.pv_anlage_*` | archiv |
 | [`energie-flow-leiste-karte.yaml`](energie/archiv/energie-flow-leiste-karte.yaml) | karte | Energiefluss – Verbraucher-Leiste (Konzept B) | button-card, card-mod | `sensor.pv_anlage_*` | archiv, ersetzt durch `energie-flow-karte.yaml` |
 | [`energie-pv-karte.yaml`](energie/archiv/energie-pv-karte.yaml) | karte | Energie & PV – Akku-Ring und Live-Kacheln | button-card, card-mod | `sensor.pv_anlage_*` | archiv, ersetzt durch `energie-solarbank-pv-karte.yaml` |
+| [`energie-solarbank-pv-karte.yaml`](energie/archiv/energie-solarbank-pv-karte.yaml) | karte | Solarbank & PV | button-card, card-mod | `sensor.pv_anlage_*` | archiv |
 | [`energie-verbrauch-uebersicht-karte.yaml`](energie/archiv/energie-verbrauch-uebersicht-karte.yaml) | karte | Verbrauchs-Uebersicht – Verbraucher live und Top-Verbraucher | button-card, card-mod | – | archiv, ersetzt durch `energie-verbraucher-karte.yaml` |
 | [`gas-wasser-karte.yaml`](energie/archiv/gas-wasser-karte.yaml) | karte | Gas- und Wasserverbrauch | button-card, card-mod | – | archiv, ersetzt durch `energie-zaehler-karte.yaml` |
 
