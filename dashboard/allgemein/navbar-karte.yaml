@@ -530,9 +530,13 @@ routes:
               # Umschalter (ein Rahmen, drei Segmente). browser_mod.set_theme setzt nur
               # den Modus, das Theme bleibt wie im Profil gewaehlt. HA speichert die Wahl
               # im Benutzerprofil, sie gilt also auf allen Geraeten dieses Benutzers.
-              # Danach schliesst das Popup; beim naechsten Oeffnen ist die neue Auswahl
-              # markiert (hass.selectedTheme.dark: undefined = System, false = Hell,
-              # true = Dunkel).
+              # Das Popup bleibt nach der Wahl offen (bis 29.11.2026 schloss es
+              # browser_mod.close_popup sofort). Die Markierung folgt hass.selectedTheme.dark
+              # (undefined = System, false = Hell, true = Dunkel). button-card zeichnet ohne
+              # Entitaet nur bei geaenderter Konfiguration neu, nicht wenn sich
+              # hass.selectedTheme aendert (shouldUpdate in button-card 7.0.1). update_timer
+              # an der aeusseren Karte wertet die Templates deshalb alle 250 ms neu aus,
+              # solange das Menue offen ist; der Timer endet, wenn die Karte aus dem DOM geht.
               # Die Segmente sind eingebettete button-cards (custom_fields mit card:).
               # Deren JS-Templates wertet button-card im Kontext dieser aeusseren Karte
               # aus (siehe docker-templates.yaml), variables der Segmente waeren dort
@@ -542,6 +546,7 @@ routes:
               - type: custom:button-card
                 show_icon: false
                 show_name: false
+                update_timer: 250ms
                 tap_action: { action: none }
                 hold_action: { action: none }
                 styles:
@@ -569,12 +574,8 @@ routes:
                       tap_action:
                         action: fire-dom-event
                         browser_mod:
-                          service: browser_mod.sequence
-                          data:
-                            sequence:
-                              - service: browser_mod.set_theme
-                                data: { dark: auto }
-                              - service: browser_mod.close_popup
+                          service: browser_mod.set_theme
+                          data: { dark: auto }
                       hold_action: { action: none }
                       styles:
                         card:
@@ -591,6 +592,12 @@ routes:
                           - justify-content: center
                           - align-items: center
                           - column-gap: 7px
+                        img_cell: &seg_img
+                          # button-card 7.0.1 legt das Icon absolut in #img-cell (overflow: hidden);
+                          # ohne feste Groesse ist die min-content-Spalte 0 px breit: Icon unsichtbar,
+                          # Text um den halben Spaltenabstand (3,5 px) rechts der Mitte
+                          - width: 18px
+                          - height: 18px
                         icon: &seg_icon
                           - width: 18px
                           - height: 18px
@@ -611,12 +618,8 @@ routes:
                       tap_action:
                         action: fire-dom-event
                         browser_mod:
-                          service: browser_mod.sequence
-                          data:
-                            sequence:
-                              - service: browser_mod.set_theme
-                                data: { dark: light }
-                              - service: browser_mod.close_popup
+                          service: browser_mod.set_theme
+                          data: { dark: light }
                       hold_action: { action: none }
                       styles:
                         card:
@@ -628,6 +631,7 @@ routes:
                           - background: 'color-mix(in srgb, var(--nachtblau-blau, #7fb3d5) calc(var(--menu-an) * 0.16), transparent)'
                           - border: '1px solid color-mix(in srgb, var(--nachtblau-blau, #7fb3d5) calc(var(--menu-an) * 0.24), transparent)'
                         grid: *seg_grid
+                        img_cell: *seg_img
                         icon: *seg_icon
                         name: *seg_name
                   dunkel:
@@ -638,12 +642,8 @@ routes:
                       tap_action:
                         action: fire-dom-event
                         browser_mod:
-                          service: browser_mod.sequence
-                          data:
-                            sequence:
-                              - service: browser_mod.set_theme
-                                data: { dark: dark }
-                              - service: browser_mod.close_popup
+                          service: browser_mod.set_theme
+                          data: { dark: dark }
                       hold_action: { action: none }
                       styles:
                         card:
@@ -656,6 +656,7 @@ routes:
                           - background: 'color-mix(in srgb, var(--nachtblau-blau, #7fb3d5) calc(var(--menu-an) * 0.16), transparent)'
                           - border: '1px solid color-mix(in srgb, var(--nachtblau-blau, #7fb3d5) calc(var(--menu-an) * 0.24), transparent)'
                         grid: *seg_grid
+                        img_cell: *seg_img
                         icon: *seg_icon
                         name: *seg_name
               # Trennlinie: setzt den Neustart von Navigation und Darstellung ab
@@ -702,6 +703,11 @@ routes:
                     - justify-content: center
                     - align-items: center
                     - column-gap: 8px
+                  img_cell:
+                    # feste Groesse wie bei den Darstellungs-Segmenten (seg_img), sonst
+                    # bleibt das Icon unsichtbar und der Text steht 4 px rechts der Mitte
+                    - width: 18px
+                    - height: 18px
                   icon:
                     - width: 18px
                     - height: 18px
