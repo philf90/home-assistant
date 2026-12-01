@@ -170,6 +170,11 @@
 #      (Server-Vorgabe 10 km; Fahrt 18.11.2026: 10,06 km in 5 min auf der
 #      Autobahn scheiterte). Der Server muss breakage_distance in
 #      meili.customizable freigeben (bewegungsspur-konfig.yaml).
+#      Luecken im Auto ab 300 m bekommen den Nachbarpunkt der Gruppe davor und
+#      danach als Anker, damit sie in Fahrtrichtung auf derselben Strasse
+#      einrasten: Lag der Lueckenpunkt an einer Einmuendung, rastete Valhalla
+#      auf dem Schotterweg ein, und exclude_unpaved galt nicht (Fahrt
+#      28.11.2026: 1,36 km Schotter statt der Landstrasse).
 #   4. Karte: das Element ha-map der eingebauten Karten-Karte, mit Marker und
 #      Profilbild der Person. ha-map zeichnet eigene Pfade mit einem Kreis an
 #      jedem Punkt (auf Touch 8 px), bei einer eingerasteten Linie eine
@@ -194,7 +199,9 @@
 # 48 h Historie und dieselben Regeln (Filter, Ausreisser, Einrasten).
 #   - Aufenthalt: mindestens 10 min innerhalb von 150 m, oder eine Meldeluecke
 #     ab 10 min mit hoechstens 300 m Ortswechsel (iOS meldet im Stand teils
-#     30 min nichts). Er trennt die Abwesenheit in Fahrten; jede Fahrt wird fuer
+#     30 min nichts; der Halt beginnt dann beim ersten Punkt davor im Umkreis
+#     von 150 m). Halte mit hoechstens 150 m Weg dazwischen sind ein
+#     Aufenthalt. Er trennt die Abwesenheit in Fahrten; jede Fahrt wird fuer
 #     sich eingerastet (Ergebnis zwischengespeichert, hoechstens 4 Abrufe
 #     gleichzeitig). Testfahrt 13.11.2026 (5 h, Android): 3 Aufenthalte
 #     erkannt, darunter 16 min Stand 535 m von Zuhause.
@@ -444,7 +451,7 @@ cards:
                   spur: |
                     [[[[
                       // Bibliothek, einmal pro Seite. VERSION bei jeder Aenderung erhoehen.
-                      const VERSION = 17;
+                      const VERSION = 18;
                       if (!window.__nachtblauSpur || window.__nachtblauSpur.version !== VERSION) {
                         // ansicht[<person>]: Raum (u/g), Zusammenfassung und Stand fuer den Popup-Kopf
                         const sp = { version: VERSION, cache: {}, ansicht: (window.__nachtblauSpur && window.__nachtblauSpur.ansicht) || {} };
@@ -557,6 +564,12 @@ cards:
                         // HALT_M um den ersten bleiben, oder eine Meldeluecke von mindestens HALT_S
                         // mit hoechstens 2 x HALT_M Ortswechsel (iOS meldet im Stand bis zu 30 min
                         // nichts). Name: die Zone, in der die Person dabei stand, sonst leer.
+                        // Paar-Regel (zwei Punkte mit mindestens HALT_S Pause): Der Halt beginnt beim
+                        // ersten Punkt davor, der noch im Umkreis HALT_M liegt (Ankunft). Zwei Halte,
+                        // zwischen denen hoechstens HALT_M Weg liegt, sind ein Aufenthalt. 28.11.2026:
+                        // Ankunft 15:23:09, drei Punkte im Umkreis von 10 m, dann 15:26:22 -> 15:41:34
+                        // (190 m) und 15:51:12 -> 16:06:18 im selben Einkaufszentrum, 56 m dazwischen;
+                        // die Liste zeigte zwei Aufenthalte ab 15:26 und "Zu Fuss weiter 0,1 km".
                         sp.halte = (pkt) => {
                           const out = [];
                           let i = 0;
@@ -564,8 +577,17 @@ cards:
                             let j = i;
                             while (j + 1 < pkt.length && meter(pkt[i], pkt[j + 1]) <= HALT_M) j++;
                             if (j > i && pkt[j].t - pkt[i].t >= HALT_S) { out.push([i, j]); i = j + 1; }
-                            else if (i + 1 < pkt.length && pkt[i + 1].t - pkt[i].t >= HALT_S && meter(pkt[i], pkt[i + 1]) <= 2 * HALT_M) { out.push([i, i + 1]); i += 2; }
-                            else i++;
+                            else if (i + 1 < pkt.length && pkt[i + 1].t - pkt[i].t >= HALT_S && meter(pkt[i], pkt[i + 1]) <= 2 * HALT_M) {
+                              const frei = out.length ? out[out.length - 1][1] + 1 : 0;
+                              let k = i;
+                              while (k > frei && meter(pkt[k - 1], pkt[i]) <= HALT_M) k--;
+                              out.push([k, i + 1]); i += 2;
+                            } else i++;
+                          }
+                          for (let n = 1; n < out.length;) {
+                            let weg = 0;
+                            for (let k = out[n - 1][1]; k < out[n][0]; k++) weg += meter(pkt[k], pkt[k + 1]);
+                            if (weg <= HALT_M) { out[n - 1][1] = out[n][1]; out.splice(n, 1); } else n++;
                           }
                           return out.map(([i, j]) => {
                             const teil = pkt.slice(i, j + 1);
@@ -639,9 +661,20 @@ cards:
                           });
                           return { fahrten, halte, laufend };
                         };
-                        sp.valhalla = async (hass, pts, profil, optionen, spur) => {
+                        // rand: Nachbarpunkte einer Luecke (vorletzter Punkt der Gruppe davor, zweiter
+                        // der Gruppe danach) als zusaetzliche Haltepunkte; ihre Teilstuecke fallen aus
+                        // dem Ergebnis. So rastet die Luecke in Fahrtrichtung auf derselben Strasse ein
+                        // wie die Gruppe. 28.11.2026: Luecke ab 15:18:11, 2,6 m neben der Einmuendung
+                        // eines Schotterwegs in die Landstrasse; Valhalla rastete den Start auf dem
+                        // Schotterweg ein, exclude_unpaved gilt dann laut Doku nicht (Start oder Ziel
+                        // auf unbefestigtem Weg): 1,36 km Feldweg. Mit Anker 0 km Feldweg. Nur fuer
+                        // Luecken im Auto ab 300 m und Anker ab 30 m Abstand: Im Stand (B2, 35 m
+                        // Luecke, Anker 13 m daneben) erzwang der Anker eine Schleife von 83 m.
+                        sp.valhalla = async (hass, pts, profil, optionen, spur, rand) => {
+                          const vorn = rand && rand.vor ? [rand.vor] : [], hinten = rand && rand.nach ? [rand.nach] : [];
+                          const alle = vorn.concat(pts, hinten), mitRand = alle.length > pts.length;
                           const anfrage = {
-                            shape: pts.map((x) => ({ lat: +x.lat.toFixed(6), lon: +x.lon.toFixed(6), time: Math.round(x.t) })),
+                            shape: alle.map((x) => Object.assign({ lat: +x.lat.toFixed(6), lon: +x.lon.toFixed(6), time: Math.round(x.t) }, mitRand ? { type: 'break' } : {})),
                             costing: profil || 'auto', shape_match: 'map_snap',
                             directions_options: { units: 'kilometers', narrative: false },
                           };
@@ -650,6 +683,17 @@ cards:
                           const res = await hass.callWS({ type: 'call_service', domain: 'rest_command', service: 'valhalla_trace', service_data: { anfrage: JSON.stringify(anfrage) }, return_response: true });
                           const a = res && res.response;
                           if (!a || a.status !== 200 || !a.content || !a.content.trip) throw new Error('HTTP ' + (a ? a.status : '?'));
+                          if (mitRand) {
+                            // Unterbrochen oder unerwartete Teile: ohne Anker noch einmal
+                            const t = a.content.trip;
+                            if ((a.content.alternates || []).length || t.legs.length !== alle.length - 1) return sp.valhalla(hass, pts, profil, optionen, spur);
+                            const legs = t.legs.slice(vorn.length, t.legs.length - hinten.length);
+                            return {
+                              linien: [legs.reduce((acc, leg) => acc.concat(sp.dec(leg.shape)), [])].filter((l) => l.length > 1),
+                              km: legs.reduce((x, leg) => x + leg.summary.length, 0),
+                              zeit: legs.reduce((x, leg) => x + leg.summary.time, 0),
+                            };
+                          }
                           // Weitere Teilstuecke bei Unterbrechungen stehen unter alternates
                           const teile = [a.content.trip].concat((a.content.alternates || []).map((x) => x.trip));
                           return {
@@ -729,7 +773,7 @@ cards:
                             if (i < gr.length - 1) {
                               const b = gr[i + 1][0];
                               const r = sp.art(akt, a1.t, b.t, kmh(a1, b));
-                              auftraege.push({ fest: false, pts: [a1, b], r, anker: r.sicher, dauer: b.t - a1.t, weg: meter(a1, b) });
+                              auftraege.push({ fest: false, pts: [a1, b], r, anker: r.sicher, dauer: b.t - a1.t, weg: meter(a1, b), vor: g.length > 1 && meter(g[g.length - 2], a1) >= 30 ? g[g.length - 2] : null, nach: gr[i + 1].length > 1 && meter(b, gr[i + 1][1]) >= 30 ? gr[i + 1][1] : null });
                             }
                           });
                           // Fussweg nach dem Parken: Eine Luecke am Ende der Strecke (danach kein Anker)
@@ -776,7 +820,7 @@ cards:
                           // "Exceeded breakage distance for all pairs: 10000 meters", Karte zeigte
                           // dort die Gerade; mit 30 000 m 10,42 km ueber die Autobahn.
                           const spurOpt = (a) => (a.fest ? null : { breakage_distance: Math.max(10000, Math.round(3 * a.weg)) });
-                          const erg = await gedrosselt(auftraege.map((a) => () => sp.valhalla(hass, a.pts, PROFIL[a.art], !a.fest && a.art === 'auto' ? LUECKE_AUTO : null, spurOpt(a))
+                          const erg = await gedrosselt(auftraege.map((a) => () => sp.valhalla(hass, a.pts, PROFIL[a.art], !a.fest && a.art === 'auto' ? LUECKE_AUTO : null, spurOpt(a), !a.fest && a.art === 'auto' && a.weg >= 300 ? { vor: a.vor, nach: a.nach } : null)
                             .then((r) => ({ fest: a.fest, art: a.art, linien: r.linien, km: r.km, zeit: r.zeit, ok: true }))
                             .catch(() => ({
                               fest: a.fest, art: a.art, ok: false,
