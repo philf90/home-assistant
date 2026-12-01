@@ -118,7 +118,17 @@
 # gross wie vorher. Den Raum Gesundheit sieht nur die Person selbst (Attribut
 # user_id) und nur mit variables.gesundheit; er zeigt Schritte, Bewegung und
 # Training gegen ihre Ziele, die Nacht mit Phasen, die Erholung und einen Link
-# zur Gesundheit-View, jede Zeile nur mit vorhandenem Sensor. Regeln wie in
+# zur Gesundheit-View, jede Zeile nur mit vorhandenem Sensor. Auf Android
+# liefern die Health-Connect-Sensoren der Companion App die Werte; sie muessen
+# in der App selbst eingeschaltet sein, ein Freischalten nur in Home Assistant
+# nimmt die App zurueck (30.11.2026). Schritte: daily_steps (Tageszaehler, ab
+# Mitternacht neu). Bewegung NICHT active_calories_burned: Der Sensor zeigt nur
+# den letzten Health-Connect-Eintrag (01.12.2026: 0,71 -> 3,5 -> 0,71 -> 11,92
+# -> 20,17 -> 8,16 kcal, kein Ruecksprung um Mitternacht). total_calories_burned
+# ist ein Tageszaehler, startet um Mitternacht mit dem Grundumsatz des ganzen
+# Tages (1564,5 kcal) und steigt danach um genau diese Eintraege (+3,50, +11,93,
+# +20,88). Daher der Helfer unten (ERFORDERLICH fuer Android), der nur den
+# Tageszuwachs zaehlt. Ohne Ziel steht der Wert ohne Balken. Regeln wie in
 # gesundheit-view.yaml (Code in der Bibliothek, sp.gesundheit). Anzeigeregel,
 # kein Zugriffsschutz: Die Werte sind fuer jeden Benutzer der Instanz abrufbar. Titel ist der Name der Person,
 # darunter ein Kopf: Icon-Kachel und Punkt in der Statusfarbe wie das Badge der
@@ -244,6 +254,16 @@
 # 697 px Hoehe), 402 px breit 386 x 386 in beiden Reitern.
 # Die Spur braucht die Integration history (Standard); wie weit sie
 # zurueckreicht, begrenzt der Recorder (purge_keep_days).
+#
+# ERFORDERLICH fuer Bewegung auf Android (UI, Helfer > Verbrauchszaehler):
+#   <Name> Bewegung heute   Quelle sensor.iphone_2_total_calories_burned,
+#                           Zyklus taeglich, Versatz 0, keine Tarife,
+#                           Nettoverbrauch aus, Deltawerte aus, "Periodisch
+#                           zuruecksetzend" AUS (der Ruecksprung um Mitternacht
+#                           zaehlt dann nicht, ein Ausfall der App kostet keine
+#                           Werte). Am ersten Tag mit utility_meter.calibrate
+#                           auf den bisherigen Zuwachs setzen (Stand minus
+#                           Wert um Mitternacht), sonst zaehlt er erst ab dann.
 type: horizontal-stack
 cards:
   - type: custom:button-card
@@ -1881,6 +1901,12 @@ cards:
       geocoded_entity: sensor.iphone_2_geocoded_location
       activity_entity: sensor.iphone_2_activity
       places_prefix: sensor.places_bewohner_2
+      # Raum Gesundheit im Popup (Android: Health Connect ueber die Companion App).
+      # Vorerst nur Schritte und Bewegung ohne Ziel; Schlaf, Puls und Erholung
+      # folgen, sobald die Uhr Werte liefert.
+      gesundheit:
+        schritte: sensor.iphone_2_daily_steps
+        bewegung: sensor.iphone_2_bewegung_heute
       avatar_fallback: linear-gradient(160deg,#6d5480,#4a3a5c)
       # Reiter Tagesprofil im Popup: eigene = nur die Person selbst, alle = jeder
       tag_fuer: eigene
