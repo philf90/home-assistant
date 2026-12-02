@@ -7,7 +7,8 @@
 # Karten:        button-card
 # Templates:     keine
 # Einfuegen:     Karte hinzufuegen -> Manuell
-# Platzhalter:   person.bewohner, sensor.iphone_*, sensor.places_bewohner
+# Platzhalter:   person.bewohner, sensor.iphone_*, input_*.iphone_*,
+#                sensor.places_bewohner
 #                (vor dem Einfuegen ersetzen, siehe README.md)
 # ============================================================================
 # Personen-Präsenzkarte im Nachtblau-Stil
@@ -264,6 +265,9 @@
 #                           Werte). Am ersten Tag mit utility_meter.calibrate
 #                           auf den bisherigen Zuwachs setzen (Stand minus
 #                           Wert um Mitternacht), sonst zaehlt er erst ab dann.
+# ERFORDERLICH fuer die Nacht auf Android: Helfer input_*.iphone_2_nacht_* und
+#   die Automation aus schlaf-android-konfig.yaml (Samsung Health liefert eine
+#   Nacht teils als mehrere Eintraege, die App zeigt nur den letzten).
 type: horizontal-stack
 cards:
   - type: custom:button-card
@@ -471,7 +475,7 @@ cards:
                   spur: |
                     [[[[
                       // Bibliothek, einmal pro Seite. VERSION bei jeder Aenderung erhoehen.
-                      const VERSION = 18;
+                      const VERSION = 19;
                       if (!window.__nachtblauSpur || window.__nachtblauSpur.version !== VERSION) {
                         // ansicht[<person>]: Raum (u/g), Zusammenfassung und Stand fuer den Popup-Kopf
                         const sp = { version: VERSION, cache: {}, ansicht: (window.__nachtblauSpur && window.__nachtblauSpur.ansicht) || {} };
@@ -1049,7 +1053,10 @@ cards:
                         // immer mit Text (ERHOLUNGS-AMPEL). Farben wie die Ringe und der Schlafbalken
                         // der View: Schritte Blau, Bewegung Rot, Training Gruen; Tief Violett, Kern
                         // Blau, REM Tuerkis hell, Wach Amber. Jede Zeile nur mit konfiguriertem und
-                        // vorhandenem Sensor; ohne Ziel steht der Wert ohne Balken.
+                        // vorhandenem Sensor; ohne Ziel steht der Wert ohne Balken. Android (Samsung
+                        // Health) kennt statt Kern "Leicht": schlaf_leicht statt schlaf_kern, gleiche
+                        // Farbe. schlaf_nacht_ist_ende: true, wenn schlaf_nacht das Ende der Nacht ist
+                        // und nicht der Zeitpunkt der Ankunft ("bis 06:00" statt "angekommen").
                         sp.gesundheit = (ui, hass) => {
                           const g = ui.gesCfg, S = hass.states;
                           const heuteTxt = new Date().toDateString();
@@ -1077,11 +1084,11 @@ cards:
                             const nT = n ? (typeof ts === 'number' ? ts * 1000 : Date.parse(n.state)) : NaN;
                             const heute = !isNaN(nT) && new Date(nT).toDateString() === heuteTxt;
                             const dauer = heute ? zahl(g.schlaf) : null;
-                            const ph = [['Tief', g.schlaf_tief, C.violett], ['Kern', g.schlaf_kern, C.blau], ['REM', g.schlaf_rem, C.tuerkis], ['Wach', g.schlaf_wach, C.amber]]
+                            const ph = [['Tief', g.schlaf_tief, C.violett], [g.schlaf_leicht ? 'Leicht' : 'Kern', g.schlaf_leicht || g.schlaf_kern, C.blau], ['REM', g.schlaf_rem, C.tuerkis], ['Wach', g.schlaf_wach, C.amber]]
                               .map(([l, id, c]) => [l, zahl(id), c]).filter((x) => x[1] !== null && x[1] > 0);
                             const summe = ph.reduce((a, x) => a + x[1], 0);
                             const nachtUhr = heute ? new Date(nT).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) : '';
-                            zeilen.push(`<div style="${KACHEL}">${kopfZ(heute ? `Nacht · angekommen ${nachtUhr}` : 'Nacht', wert(dauer !== null ? hm(dauer) : '–', dauer !== null ? 'Schlaf' : ''))}${heute && summe ? balken(ph.map(([, m, c]) => [m / summe * 100, c]), 8) + unter(ph.map(([l, m]) => `${l} ${hm(m)}`).join(' · ')) : (heute ? '' : unter('Noch keine Nacht von heute'))}</div>`);
+                            zeilen.push(`<div style="${KACHEL}">${kopfZ(heute ? `Nacht · ${g.schlaf_nacht_ist_ende ? 'bis' : 'angekommen'} ${nachtUhr}` : 'Nacht', wert(dauer !== null ? hm(dauer) : '–', dauer !== null ? 'Schlaf' : ''))}${heute && summe ? balken(ph.map(([, m, c]) => [m / summe * 100, c]), 8) + unter(ph.map(([l, m]) => `${l} ${hm(m)}`).join(' · ')) : (heute ? '' : unter('Noch keine Nacht von heute'))}</div>`);
                           }
                           if (g.erholung && S[g.erholung]) {
                             const n = parseInt(S[g.erholung].state, 10);
@@ -1902,11 +1909,20 @@ cards:
       activity_entity: sensor.iphone_2_activity
       places_prefix: sensor.places_bewohner_2
       # Raum Gesundheit im Popup (Android: Health Connect ueber die Companion App).
-      # Vorerst nur Schritte und Bewegung ohne Ziel; Schlaf, Puls und Erholung
-      # folgen, sobald die Uhr Werte liefert.
+      # Schritte und Bewegung ohne Ziel; die Nacht aus den Helfern, die mehrere
+      # Schlafeintraege einer Nacht zusammenfuehren (schlaf-android-konfig.yaml),
+      # Ende der Nacht statt Ankunft. Erholung fehlt: Ruhepuls, HRV und
+      # Atemfrequenz kamen nach der ersten Nacht mit Uhr nicht an (02.12.2026).
       gesundheit:
         schritte: sensor.iphone_2_daily_steps
         bewegung: sensor.iphone_2_bewegung_heute
+        schlaf: input_number.iphone_2_nacht_schlaf
+        schlaf_tief: input_number.iphone_2_nacht_tief
+        schlaf_leicht: input_number.iphone_2_nacht_leicht
+        schlaf_rem: input_number.iphone_2_nacht_rem
+        schlaf_wach: input_number.iphone_2_nacht_wach
+        schlaf_nacht: input_datetime.iphone_2_nacht_ende
+        schlaf_nacht_ist_ende: true
       avatar_fallback: linear-gradient(160deg,#6d5480,#4a3a5c)
       # Reiter Tagesprofil im Popup: eigene = nur die Person selbst, alle = jeder
       tag_fuer: eigene
