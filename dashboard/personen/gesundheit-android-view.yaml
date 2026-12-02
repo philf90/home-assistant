@@ -1,0 +1,885 @@
+# ============================================================================
+# Gesundheit (Android) – Ansicht fuer die zweite Person
+# ----------------------------------------------------------------------------
+# Art:           view
+# Bereich:       personen
+# Status:        aktiv
+# Karten:        apexcharts-card, button-card, card-mod, decluttering-card
+# Templates:     top_navigation (navigation-templates.yaml)
+# Einfuegen:     Raw-Konfigurationseditor unter views: oder per !include
+# Platzhalter:   sensor.iphone_*, input_*.iphone_*,
+#                benutzer_id_1/benutzer_id_2
+#                (vor dem Einfuegen ersetzen, siehe README.md)
+# ============================================================================
+# Gesundheit der zweiten Person im Nachtblau-Stil, Gegenstueck zu
+# gesundheit-view.yaml fuer ein Android-Handy mit Galaxy Watch: Samsung Health
+# -> Health Connect -> Companion App (Sensoren sensor.iphone_2_*). Gleiche
+# Bausteine und Farben wie die Apple-Fassung, aber nur mit Werten, die dort
+# ankommen (Stand 02.12.2026, erste Nacht mit Uhr):
+#   kommt an     Schritte (daily_steps), Gesamtumsatz (total_calories_burned),
+#                Puls (heart_rate, Einzelmessungen mit Zeitpunkt im Attribut
+#                date), Schlaf mit Phasen, Blutsauerstoff (ein Wert je Nacht,
+#                Zeitpunkt = Schlafbeginn)
+#   kommt nicht  Ruhepuls, HRV, Atemfrequenz, VO2max (unknown auch nach der
+#                Nacht); daily_distance nur aus dem Handy, nicht von Samsung
+#                Health (02.12.: 39 m bei ueber 1000 Schritten) -> nicht
+#                angezeigt
+# Deshalb fehlen gegenueber der Apple-Fassung: Ziele und Ringe (keine
+# Ziel-Helfer fuer diese Person), Training, Wochenbericht, Erholungs-Ampel und
+# EIGENES NORMAL, Puls beim Gehen, Energieumsatz-Diagramm, Koerperwerte,
+# Meldungen. Kommen Ruhepuls, HRV und Atemfrequenz spaeter an, folgen sie wie
+# in gesundheit-view.yaml (Statistik-Helfer "Normal 7 Tage").
+#
+# Aufbau (zwei Spalten, am Handy untereinander):
+#   - Aktivitaet: Schritte und Bewegung heute (Tageszaehler), Bewegung mit dem
+#     Gesamtumsatz dahinter, Schritte der letzten 7 Tage
+#   - Herz: letzte Pulsmessung mit Uhrzeit, Tagesmittel und niedrigster Wert
+#     der letzten 7 Tage. "Niedrigster Puls" ist das Minimum der Messungen
+#     eines Tages, kein Ruhepuls (den liefert Samsung Health nicht).
+#   - Schlaf: letzte Nacht mit Phasen (Tief, Leicht, REM, Wach), Beginn und
+#     Ende, 7 Naechte als gestapelte Saeulen
+#   - Vitalwerte: Blutsauerstoff der letzten Nacht, Hinweis auf fehlende Werte
+#
+# TAGESZAEHLER VOM VORTAG: wie in gesundheit-view.yaml. Schritte und Bewegung
+#   zaehlen nur mit einer Meldung von heute, sonst 0.
+#
+# NACHT AUS MEHREREN EINTRAEGEN: Samsung Health liefert eine Nacht teils als
+#   mehrere Schlafeintraege, die App zeigt nur den letzten. Die View liest
+#   deshalb nicht die Schlafsensoren, sondern die Helfer der Automation aus
+#   schlaf-android-konfig.yaml (input_number.iphone_2_nacht_*, Beginn und Ende
+#   in input_datetime.iphone_2_nacht_beginn/_ende). "Letzte Nacht" nur, wenn
+#   das Ende heute liegt. Diagramm: ein Tag zeigt die Helferwerte vom
+#   Tagesende, wenn das Ende der Nacht an diesem Tag liegt; sonst bleibt er
+#   leer (Nacht ohne Uhr). Der Recorder behaelt 10 Tage, 7 Naechte passen.
+#
+# Sichtbar nur fuer das Konto der Person (design/routen.yaml, Klasse person).
+# Erreichbar ueber den Link "Zur Gesundheit-View" im Popup ihrer Personenkarte
+# (variables.gesundheit.ansicht in person-presence-karte.yaml).
+#
+# Voraussetzung: custom:button-card + custom:apexcharts-card +
+#                custom:decluttering-card + card-mod (alle via HACS)
+#                + Helfer und Automation aus schlaf-android-konfig.yaml
+#                + Verbrauchszaehler sensor.iphone_2_bewegung_heute (siehe
+#                  ERFORDERLICH in person-presence-karte.yaml)
+#                + Health-Connect-Sensoren in der Companion App eingeschaltet
+#                + sensor.date (Integration "Time & Date", Anzeige "Datum").
+title: Gesundheit
+path: gesundheit-2
+icon: mdi:heart-pulse
+visible:
+- user: benutzer_id_2
+type: sections
+max_columns: 2
+cards: []
+sections:
+- type: grid
+  cards:
+  - type: custom:decluttering-card
+    template: top_navigation
+  - type: vertical-stack
+    visibility: &nur_person
+    - condition: user
+      users:
+      - benutzer_id_2
+    card_mod: &huelle
+      style: |
+        #root {
+          background: linear-gradient(180deg, var(--nachtblau-huelle-oben, #1b2231) 0%, var(--nachtblau-huelle-unten, #171d29) 55%) !important;
+          border: 1px solid var(--nachtblau-huelle-rand, rgba(255, 255, 255, 0.05)) !important;
+          border-radius: 22px !important;
+          box-shadow: 0 18px 44px -22px var(--nachtblau-schatten, rgba(0, 0, 0, 0.7)) !important;
+          padding: 16px 18px !important;
+          gap: 10px !important;
+        }
+    cards:
+    - icon: mdi:fire
+      type: custom:button-card
+      name: Aktivität
+      label: Heute · 7 Tage
+      show_icon: true
+      show_name: true
+      show_label: true
+      custom_fields:
+        badge: &stand_badge |
+          [[[
+            states['sensor.date']; // Tageswechsel um Mitternacht: button-card v7 zeichnet neu, wenn sich eine gelesene Entitaet aendert
+            // Stand: letzte Meldung der Schritte von heute. Health Connect liefert verzoegert
+            // (Abfrage etwa alle 15 min, nachts teils Pausen ueber eine Stunde).
+            const s=states['sensor.iphone_2_daily_steps'];
+            const t=s?new Date(s.last_updated):null;
+            const heute=!!t&&t.toDateString()===new Date().toDateString();
+            const txt=heute?'Stand '+t.toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'}):'kein Stand von heute';
+            const c='var(--nachtblau-text-sekundaer, #8794a5)';
+            return `<span style="display:inline-flex;align-items:center;color:${c};background:color-mix(in srgb, ${c} 12%, transparent);border:1px solid color-mix(in srgb, ${c} 24%, transparent);font-size:12px;font-weight:600;padding:5px 10px;border-radius:12px;white-space:nowrap;font-variant-numeric:tabular-nums;">${txt}</span>`;
+          ]]]
+      styles:
+        icon:
+        - width: 23px
+        - height: 23px
+        - --ha-icon-display: block
+        - color: 'var(--nachtblau-rot, #f0736a)'
+        name: &kopf_name
+        - justify-self: start
+        - align-self: end
+        - font-size: 17px
+        - font-weight: 700
+        - letter-spacing: -0.02em
+        - color: 'var(--nachtblau-text, #f2f5f8)'
+        label: &kopf_label
+        - justify-self: start
+        - align-self: start
+        - font-size: 12.5px
+        - color: 'var(--nachtblau-text-sekundaer, #8794a5)'
+        - margin-top: 1px
+        card: &kopf_card
+        - background: none
+        - box-shadow: none
+        - border: none
+        - padding: 2px 2px 6px
+        custom_fields: &kopf_badge
+          badge:
+          - justify-self: end
+          - align-self: center
+        grid: &kopf_grid
+        - grid-template-areas: '"i n badge" "i l badge"'
+        - grid-template-columns: min-content 1fr min-content
+        - grid-template-rows: min-content min-content
+        img_cell:
+        - width: 44px
+        - height: 44px
+        - border-radius: 13px
+        - margin-right: 14px
+        - align-self: center
+        - background: 'color-mix(in srgb, var(--nachtblau-rot, #f0736a) 12%, transparent)'
+        - border: '1px solid color-mix(in srgb, var(--nachtblau-rot, #f0736a) 24%, transparent)'
+      tap_action:
+        action: none
+    - type: grid
+      columns: 2
+      square: false
+      cards:
+      - icon: mdi:shoe-print
+        type: custom:button-card
+        entity: sensor.iphone_2_daily_steps
+        name: Schritte
+        label: &kachel_wert |
+          [[[
+            states['sensor.date']; // Tageswechsel um Mitternacht: button-card v7 zeichnet neu, wenn sich eine gelesene Entitaet aendert
+            const e=(typeof entity!=='undefined')?entity:null;
+            const roh=e?parseFloat(e.state):NaN;
+            // Tageszaehler (variables.tag): Wert vom Vortag zaehlt heute als 0 (TAGESZAEHLER VOM VORTAG im Kopf)
+            const v=isNaN(roh)?NaN:(variables.tag&&new Date(e.last_updated).toDateString()!==new Date().toDateString()?0:roh);
+            const n=isNaN(v)?'–':(v*variables.factor).toLocaleString('de-DE',{minimumFractionDigits:variables.decimals,maximumFractionDigits:variables.decimals});
+            const klein='font-size:0.55em;color:var(--nachtblau-text-sekundaer, #8794a5);font-weight:600;';
+            // Zusatz (variables.zusatz): Gesamtumsatz hinter der Bewegung; rutscht bei schmaler Kachel in eine zweite Zeile
+            const z=variables.zusatz?states[variables.zusatz]:null;
+            const zv=z?parseFloat(z.state):NaN;
+            const zusatz=(isNaN(zv)||new Date(z.last_updated).toDateString()!==new Date().toDateString())?'':`<span style="${klein}white-space:nowrap;">von ${Math.round(zv).toLocaleString('de-DE')} gesamt</span>`;
+            return `<span style="display:inline-flex;flex-wrap:wrap;align-items:baseline;column-gap:7px;"><span style="white-space:nowrap;">${n}<span style="${klein}margin-left:3px;">${variables.unit||''}</span></span>${zusatz}</span>`;
+          ]]]
+        show_icon: true
+        show_name: true
+        show_label: true
+        show_state: false
+        variables:
+          tag: true
+          decimals: 0
+          factor: 1
+          unit: ''
+          zusatz: ''
+        styles:
+          icon:
+          - width: 16px
+          - height: 16px
+          - --ha-icon-display: block
+          - color: 'var(--nachtblau-blau, #7fb3d5)'
+          - align-self: center
+          name: &kachel_name
+          - justify-self: start
+          - align-self: center
+          - font-size: 11px
+          - color: 'var(--nachtblau-text-sekundaer, #8794a5)'
+          - margin-top: 0px
+          - white-space: nowrap
+          - overflow: hidden
+          - text-overflow: ellipsis
+          - line-height: 1
+          label:
+          - justify-self: start
+          - align-self: end
+          - font-size: 17px
+          - font-weight: 700
+          - letter-spacing: -0.02em
+          - color: 'var(--nachtblau-blau, #7fb3d5)'
+          card:
+          - border-radius: 14px
+          - padding: 10px 12px
+          - box-shadow: none
+          - background: 'color-mix(in srgb, var(--nachtblau-blau, #7fb3d5) 12%, transparent)'
+          - border: '1px solid color-mix(in srgb, var(--nachtblau-blau, #7fb3d5) 24%, transparent)'
+          grid: &kachel_grid
+          - grid-template-columns: min-content 1fr
+          - grid-template-areas: '"l l" "i n"'
+          - grid-template-rows: min-content min-content
+          - align-items: center
+          img_cell: &kachel_img
+          - width: 16px
+          - height: 16px
+          - margin-right: 6px
+          - align-self: center
+          - margin-top: 0px
+      - icon: mdi:fire
+        type: custom:button-card
+        entity: sensor.iphone_2_bewegung_heute
+        name: Bewegung
+        label: *kachel_wert
+        show_icon: true
+        show_name: true
+        show_label: true
+        show_state: false
+        variables:
+          tag: true
+          decimals: 0
+          factor: 1
+          unit: kcal
+          zusatz: sensor.iphone_2_total_calories_burned
+        styles:
+          icon:
+          - width: 16px
+          - height: 16px
+          - --ha-icon-display: block
+          - color: 'var(--nachtblau-rot, #f0736a)'
+          - align-self: center
+          name: *kachel_name
+          label:
+          - justify-self: start
+          - align-self: end
+          - font-size: 17px
+          - font-weight: 700
+          - letter-spacing: -0.02em
+          - color: 'var(--nachtblau-rot, #f0736a)'
+          card:
+          - border-radius: 14px
+          - padding: 10px 12px
+          - box-shadow: none
+          - background: 'color-mix(in srgb, var(--nachtblau-rot, #f0736a) 12%, transparent)'
+          - border: '1px solid color-mix(in srgb, var(--nachtblau-rot, #f0736a) 24%, transparent)'
+          grid: *kachel_grid
+          img_cell: *kachel_img
+    - type: custom:apexcharts-card
+      apex_config:
+        chart:
+          background: transparent
+          fontFamily: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif
+          foreColor: '#8794a5'
+          height: 170
+          stacked: false
+          toolbar:
+            show: false
+        dataLabels:
+          enabled: false
+        grid:
+          borderColor: rgba(255,255,255,0.06)
+          strokeDashArray: 3
+        legend:
+          show: false
+        markers:
+          size: 0
+          strokeWidth: 0
+        plotOptions:
+          bar:
+            borderRadius: 4
+            columnWidth: 55%
+        tooltip:
+          theme: dark
+          x:
+            format: dd.MM.
+        xaxis:
+          labels:
+            format: dd.MM.
+          tooltip:
+            enabled: false
+        yaxis:
+          forceNiceScale: true
+          min: 0
+          tickAmount: 4
+          labels:
+            formatter: EVAL:function(v){ return (v===null||v===undefined)?'':Number(v).toLocaleString('de-DE',{maximumFractionDigits:0}); }
+      card_mod:
+        style: |
+          ha-card {
+            background: none !important;
+            border: none !important;
+            box-shadow: none !important;
+          }
+          /* ApexCharts 5.3.3 setzt am Legendentext padding-left:15px + margin-left:-15px (Text liegt ueber dem Punkt).
+             Beides neutralisieren und echten Abstand zum Farbpunkt setzen. */
+          .apexcharts-legend-text {
+            margin-left: 0 !important;
+            padding-left: 6px !important;
+          }
+          /* Farben je Modus (apexcharts-card zeichnet beim Wechsel nicht neu): Serien nach Index,
+             Legende nach rel = Index + 1. Index 0 Blau/Rot je nach Diagramm ueber --ge-0, siehe unten. */
+          .apexcharts-series[data\:realIndex="0"], .apexcharts-legend-series[rel="1"] { --ge-c: var(--ge-0); }
+          .apexcharts-series[data\:realIndex="1"], .apexcharts-legend-series[rel="2"] { --ge-c: var(--ge-1); }
+          .apexcharts-series[data\:realIndex="2"], .apexcharts-legend-series[rel="3"] { --ge-c: var(--ge-2); }
+          .apexcharts-series[data\:realIndex="3"], .apexcharts-legend-series[rel="4"] { --ge-c: var(--ge-3); }
+          .apexcharts-bar-area { fill: var(--ge-c); stroke: var(--ge-c); }
+          .apexcharts-line { stroke: var(--ge-c); }
+          .apexcharts-marker { fill: var(--ge-c); }
+          .apexcharts-xaxis-label, .apexcharts-yaxis-label { fill: var(--nachtblau-text-sekundaer, #8794a5); }
+          .apexcharts-legend-text { color: var(--nachtblau-text-sekundaer, #8794a5) !important; }
+          .apexcharts-gridline { stroke: var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)); }
+          /* Tooltips folgen dem Modus wie Popups (erhoehte Flaeche); ApexCharts faerbt sie sonst fest dunkel (tooltip.theme) */
+          .apexcharts-tooltip, .apexcharts-xaxistooltip, .apexcharts-yaxistooltip { background: var(--nachtblau-flaeche-erhoeht, #222b3c) !important; color: var(--nachtblau-text, #f2f5f8) !important; border: 1px solid var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; }
+          .apexcharts-tooltip { box-shadow: 0 8px 20px -10px var(--nachtblau-schatten, rgba(0, 0, 0, 0.7)) !important; font-size: 12px !important; }
+          .apexcharts-tooltip-title { background: var(--nachtblau-unterkachel, rgba(255, 255, 255, 0.028)) !important; border-bottom: 1px solid var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; font-size: 12px !important; padding: 4px 10px !important; margin-bottom: 2px !important; }
+          .apexcharts-tooltip-y-group { padding: 2px 0 !important; }
+          .apexcharts-xaxistooltip-bottom::before { border-bottom-color: var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; }
+          .apexcharts-xaxistooltip-bottom::after { border-bottom-color: var(--nachtblau-flaeche-erhoeht, #222b3c) !important; }
+          /* Punkt im Tooltip: Serienfarbe des Modus statt der dunklen aus series */
+          .apexcharts-tooltip-series-group-0 .apexcharts-tooltip-marker { color: var(--ge-0) !important; }
+          .apexcharts-tooltip-series-group-1 .apexcharts-tooltip-marker { color: var(--ge-1) !important; }
+          .apexcharts-tooltip-series-group-2 .apexcharts-tooltip-marker { color: var(--ge-2) !important; }
+          .apexcharts-tooltip-series-group-3 .apexcharts-tooltip-marker { color: var(--ge-3) !important; }
+          ha-card { --ge-0: var(--nachtblau-blau, #7fb3d5); }
+      graph_span: 6d
+      header:
+        show: false
+      series:
+      - type: column
+        entity: sensor.iphone_2_daily_steps
+        name: Schritte
+        color: '#7fb3d5'
+        opacity: 1
+        float_precision: 0
+        data_generator: |
+          // Tageswert = Zaehlerstand am Tagesende aus der Langzeitstatistik (types: state), nicht die
+          // Tagessumme (change): wie "Schritte 30 Tage" in gesundheit-view.yaml. Heute: aktueller Sensorwert.
+          const tz = hass.config.time_zone;
+          const id = entity.entity_id;
+          const t0 = moment.tz(start, tz).add(12, 'hour').startOf('day'); // start liegt bei Zeitumstellung 1 h neben 0 Uhr
+          const heute = moment.tz(tz).startOf('day').valueOf();
+          const res = await hass.callWS({ type: 'recorder/statistics_during_period', start_time: t0.toISOString(), end_time: new Date().toISOString(), statistic_ids: [id], period: 'day', types: ['state', 'change'] });
+          const out = (res[id] || []).filter((r) => r.start < heute).map((r) => [r.start, r.change > 0 ? r.state : null]);
+          const s = hass.states[id];
+          const v = s ? parseFloat(s.state) : NaN;
+          if (!isNaN(v) && new Date(s.last_updated).toDateString() === new Date().toDateString()) out.push([heute, v]);
+          return out;
+      # 7 Tage, die Achse reicht bis heute 0 Uhr (Saeulen stehen auf 0 Uhr), wie das Schlaf-Diagramm
+      span:
+        start: day
+        offset: -6d
+  - type: vertical-stack
+    visibility: *nur_person
+    card_mod: *huelle
+    cards:
+    - icon: mdi:heart-pulse
+      type: custom:button-card
+      name: Herz
+      label: Letzte Messung · 7 Tage
+      show_icon: true
+      show_name: true
+      show_label: true
+      styles:
+        icon:
+        - width: 23px
+        - height: 23px
+        - --ha-icon-display: block
+        - color: 'var(--nachtblau-rot, #f0736a)'
+        name: *kopf_name
+        label: *kopf_label
+        card: *kopf_card
+        grid:
+        - grid-template-areas: '"i n" "i l"'
+        - grid-template-columns: min-content 1fr
+        - grid-template-rows: min-content min-content
+        img_cell:
+        - width: 44px
+        - height: 44px
+        - border-radius: 13px
+        - margin-right: 14px
+        - align-self: center
+        - background: 'color-mix(in srgb, var(--nachtblau-rot, #f0736a) 12%, transparent)'
+        - border: '1px solid color-mix(in srgb, var(--nachtblau-rot, #f0736a) 24%, transparent)'
+      tap_action:
+        action: none
+    - icon: mdi:heart-outline
+      type: custom:button-card
+      entity: sensor.iphone_2_heart_rate
+      name: Puls
+      label: &messung_wert |
+        [[[
+          states['sensor.date']; // Tageswechsel um Mitternacht: button-card v7 zeichnet neu, wenn sich eine gelesene Entitaet aendert
+          // Wert mit dem Zeitpunkt der Messung (Attribut date der Companion App), nicht dem des Abrufs.
+          // Heute nur die Uhrzeit, sonst Tag und Uhrzeit (variables.nacht: "Nacht zum TT.MM.").
+          const e=(typeof entity!=='undefined')?entity:null;
+          const v=e?parseFloat(e.state):NaN;
+          const n=isNaN(v)?'–':v.toLocaleString('de-DE',{maximumFractionDigits:variables.decimals});
+          const d=e&&e.attributes&&e.attributes.date?new Date(e.attributes.date):null;
+          const ok=d&&!isNaN(d.getTime());
+          const uhr=ok?d.toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'}):'';
+          const tag=ok?d.toLocaleDateString('de-DE',{day:'2-digit',month:'2-digit'}):'';
+          // Nachtwert: Zeitpunkt ist der Schlafbeginn am Vorabend -> Nacht zum Folgetag benennen
+          const folgetag=ok?new Date(d.getFullYear(),d.getMonth(),d.getDate()+(d.getHours()>=12?1:0)).toLocaleDateString('de-DE',{day:'2-digit',month:'2-digit'}):'';
+          const wann=!ok||isNaN(v)?'':(variables.nacht?'Nacht zum '+folgetag:(d.toDateString()===new Date().toDateString()?'um '+uhr:tag+' '+uhr));
+          const klein='font-size:0.55em;color:var(--nachtblau-text-sekundaer, #8794a5);font-weight:600;';
+          return `<span style="display:inline-flex;flex-wrap:wrap;align-items:baseline;column-gap:7px;"><span style="white-space:nowrap;">${n}<span style="${klein}margin-left:3px;">${variables.unit||''}</span></span>${wann?`<span style="${klein}white-space:nowrap;">${wann}</span>`:''}</span>`;
+        ]]]
+      show_icon: true
+      show_name: true
+      show_label: true
+      show_state: false
+      variables:
+        decimals: 0
+        unit: bpm
+        nacht: false
+      styles:
+        icon:
+        - width: 16px
+        - height: 16px
+        - --ha-icon-display: block
+        - color: 'var(--nachtblau-rot, #f0736a)'
+        - align-self: center
+        name: *kachel_name
+        label:
+        - justify-self: start
+        - align-self: end
+        - font-size: 17px
+        - font-weight: 700
+        - letter-spacing: -0.02em
+        - color: 'var(--nachtblau-rot, #f0736a)'
+        card:
+        - border-radius: 14px
+        - padding: 10px 12px
+        - box-shadow: none
+        - background: 'color-mix(in srgb, var(--nachtblau-rot, #f0736a) 12%, transparent)'
+        - border: '1px solid color-mix(in srgb, var(--nachtblau-rot, #f0736a) 24%, transparent)'
+        grid: *kachel_grid
+        img_cell: *kachel_img
+    - type: custom:apexcharts-card
+      apex_config:
+        chart:
+          background: transparent
+          fontFamily: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif
+          foreColor: '#8794a5'
+          height: 170
+          stacked: false
+          toolbar:
+            show: false
+        dataLabels:
+          enabled: false
+        grid:
+          borderColor: rgba(255,255,255,0.06)
+          strokeDashArray: 3
+        legend:
+          fontSize: 11px
+          itemMargin:
+            horizontal: 10
+            vertical: 2
+          labels:
+            colors: '#8794a5'
+          markers:
+            size: 5
+            strokeWidth: 0
+          show: true
+        markers:
+          size: 4
+          strokeWidth: 0
+        stroke:
+          curve: smooth
+          width: 2
+        tooltip:
+          theme: dark
+          x:
+            format: dd.MM.
+        xaxis:
+          labels:
+            format: dd.MM.
+        yaxis:
+          forceNiceScale: true
+          tickAmount: 3
+          labels:
+            formatter: EVAL:function(v){ return (v===null||v===undefined)?'':Number(v).toLocaleString('de-DE',{maximumFractionDigits:0}); }
+      card_mod:
+        style: |
+          ha-card { --ge-0: var(--nachtblau-rot, #f0736a); --ge-1: var(--nachtblau-violett, #b399d4); }
+          /* Rest wie die uebrigen Diagramme der View (Anker apex_stil kann nicht ergaenzt werden) */
+          ha-card {
+            background: none !important;
+            border: none !important;
+            box-shadow: none !important;
+          }
+          .apexcharts-legend-text { margin-left: 0 !important; padding-left: 6px !important; color: var(--nachtblau-text-sekundaer, #8794a5) !important; }
+          .apexcharts-series[data\:realIndex="0"], .apexcharts-legend-series[rel="1"] { --ge-c: var(--ge-0); }
+          .apexcharts-series[data\:realIndex="1"], .apexcharts-legend-series[rel="2"] { --ge-c: var(--ge-1); }
+          .apexcharts-line { stroke: var(--ge-c); }
+          .apexcharts-marker { fill: var(--ge-c); }
+          .apexcharts-xaxis-label, .apexcharts-yaxis-label { fill: var(--nachtblau-text-sekundaer, #8794a5); }
+          .apexcharts-gridline { stroke: var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)); }
+          .apexcharts-tooltip, .apexcharts-xaxistooltip, .apexcharts-yaxistooltip { background: var(--nachtblau-flaeche-erhoeht, #222b3c) !important; color: var(--nachtblau-text, #f2f5f8) !important; border: 1px solid var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; }
+          .apexcharts-tooltip { box-shadow: 0 8px 20px -10px var(--nachtblau-schatten, rgba(0, 0, 0, 0.7)) !important; font-size: 12px !important; }
+          .apexcharts-tooltip-title { background: var(--nachtblau-unterkachel, rgba(255, 255, 255, 0.028)) !important; border-bottom: 1px solid var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; font-size: 12px !important; padding: 4px 10px !important; margin-bottom: 2px !important; }
+          .apexcharts-xaxistooltip-bottom::before { border-bottom-color: var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; }
+          .apexcharts-xaxistooltip-bottom::after { border-bottom-color: var(--nachtblau-flaeche-erhoeht, #222b3c) !important; }
+          .apexcharts-tooltip-series-group-0 .apexcharts-tooltip-marker { color: var(--ge-0) !important; }
+          .apexcharts-tooltip-series-group-1 .apexcharts-tooltip-marker { color: var(--ge-1) !important; }
+      graph_span: 7d
+      header:
+        show: false
+      series:
+      - type: line
+        entity: sensor.iphone_2_heart_rate
+        name: Tagesmittel
+        color: '#f0736a'
+        float_precision: 0
+        group_by:
+          duration: 1d
+          fill: 'null'
+          func: avg
+      - type: line
+        entity: sensor.iphone_2_heart_rate
+        name: Niedrigster
+        color: '#b399d4'
+        float_precision: 0
+        group_by:
+          duration: 1d
+          fill: 'null'
+          func: min
+      span:
+        end: day
+- type: grid
+  cards:
+  - type: vertical-stack
+    visibility: *nur_person
+    card_mod: *huelle
+    cards:
+    - icon: mdi:sleep
+      type: custom:button-card
+      name: Schlaf
+      label: Letzte Nacht · 7 Nächte
+      show_icon: true
+      show_name: true
+      show_label: true
+      custom_fields:
+        badge: |
+          [[[
+            states['sensor.date']; // Tageswechsel um Mitternacht: button-card v7 zeichnet neu, wenn sich eine gelesene Entitaet aendert
+            // Nur eine Nacht, deren Ende heute liegt, ist "Letzte Nacht" (NACHT AUS MEHREREN EINTRAEGEN im Kopf)
+            const ts=states['input_datetime.iphone_2_nacht_ende']?.attributes?.timestamp;
+            const heute=!!ts&&new Date(ts*1000).toDateString()===new Date().toDateString();
+            const v=heute?parseFloat(states['input_number.iphone_2_nacht_schlaf']?.state):NaN;
+            const m=Math.round(v);
+            const txt=isNaN(v)?'–':(Math.floor(m/60)+' h '+String(m%60).padStart(2,'0')+' min');
+            const c='var(--nachtblau-violett, #b399d4)';
+            return `<span style="display:inline-flex;align-items:center;gap:6px;color:${c};background:color-mix(in srgb, ${c} 12%, transparent);border:1px solid color-mix(in srgb, ${c} 24%, transparent);font-size:13px;font-weight:700;padding:6px 12px;border-radius:12px;white-space:nowrap;font-variant-numeric:tabular-nums;">${txt}</span>`;
+          ]]]
+      styles:
+        icon:
+        - width: 23px
+        - height: 23px
+        - --ha-icon-display: block
+        - color: 'var(--nachtblau-violett, #b399d4)'
+        name: *kopf_name
+        label: *kopf_label
+        card: *kopf_card
+        custom_fields: *kopf_badge
+        grid: *kopf_grid
+        img_cell:
+        - width: 44px
+        - height: 44px
+        - border-radius: 13px
+        - margin-right: 14px
+        - align-self: center
+        - background: 'color-mix(in srgb, var(--nachtblau-violett, #b399d4) 12%, transparent)'
+        - border: '1px solid color-mix(in srgb, var(--nachtblau-violett, #b399d4) 24%, transparent)'
+      tap_action:
+        action: none
+    - type: custom:button-card
+      show_icon: false
+      show_name: false
+      show_state: false
+      custom_fields:
+        seg: |
+          [[[
+            states['sensor.date']; // Tageswechsel um Mitternacht: button-card v7 zeichnet neu, wenn sich eine gelesene Entitaet aendert
+            // Segmentbalken der letzten Nacht aus den Helfern (Summe aller Eintraege einer Nacht),
+            // Breite proportional zur Dauer. Leicht statt Kern: Samsung Health kennt keine Kernphase.
+            // Ueber 60 min als Stunden + Minuten, sonst nur Minuten. Erst runden, damit nie "1 h 60 min" entsteht.
+            const fmt=v=>{ const m=Math.round(v); return m>60?(Math.floor(m/60)+' h '+String(m%60).padStart(2,'0')+' min'):(m+' min'); };
+            const p='input_number.iphone_2_nacht_';
+            const ph=[[p+'tief','Tief','var(--nachtblau-violett, #b399d4)'],[p+'leicht','Leicht','var(--nachtblau-blau, #7fb3d5)'],[p+'rem','REM','var(--nachtblau-tuerkis-hell, #77d4d0)'],[p+'wach','Wach','var(--nachtblau-amber, #e6b566)']];
+            const d=ph.map(([id,n,c])=>({n,c,v:parseFloat(states[id]?.state)})).filter(x=>!isNaN(x.v)&&x.v>0);
+            const hinweis=t=>`<div style="color:var(--nachtblau-text-sekundaer, #8794a5);font-size:12.5px;">${t}</div>`;
+            const ende=states['input_datetime.iphone_2_nacht_ende']?.attributes?.timestamp;
+            const beginn=states['input_datetime.iphone_2_nacht_beginn']?.attributes?.timestamp;
+            if(!d.length||!ende) return hinweis('Noch keine Schlafdaten');
+            // Nacht ohne Uhr: Helfer behalten die Vornacht -> nicht als "Letzte Nacht" zeigen
+            const e=new Date(ende*1000);
+            if(e.toDateString()!==new Date().toDateString())
+              return hinweis(`Keine Schlafdaten für letzte Nacht · zuletzt ${e.toLocaleDateString('de-DE',{day:'2-digit',month:'2-digit'})}`);
+            const uhr=t=>new Date(t*1000).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'});
+            const bar=d.map(x=>`<span style="flex:${x.v};background:${x.c};"></span>`).join('');
+            const leg=d.map(x=>`<span style="display:inline-flex;align-items:center;gap:6px;"><span style="width:8px;height:8px;border-radius:3px;background:${x.c};"></span>${x.n} <b style="color:var(--nachtblau-text, #f2f5f8);font-weight:700;">${fmt(x.v)}</b></span>`).join('');
+            const zeit=beginn?`<div style="font-size:11.5px;color:var(--nachtblau-text-sekundaer, #8794a5);font-variant-numeric:tabular-nums;">${uhr(beginn)}–${uhr(ende)}</div>`:'';
+            return `<div style="display:flex;flex-direction:column;gap:10px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;">
+              ${zeit}<div style="display:flex;height:14px;border-radius:7px;overflow:hidden;gap:2px;">${bar}</div>
+              <div style="display:flex;flex-wrap:wrap;gap:6px 16px;font-size:11.5px;color:var(--nachtblau-text-sekundaer, #8794a5);font-variant-numeric:tabular-nums;">${leg}</div></div>`;
+          ]]]
+      styles:
+        card:
+        - border-radius: 14px
+        - padding: 12px
+        - box-shadow: none
+        - background: 'var(--nachtblau-unterkachel, rgba(255, 255, 255, 0.028))'
+        - border: 1px solid var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06))
+        custom_fields:
+          seg:
+          - width: 100%
+        grid:
+        - grid-template-areas: '"seg"'
+      tap_action:
+        action: none
+    - type: custom:apexcharts-card
+      apex_config:
+        chart:
+          background: transparent
+          fontFamily: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif
+          foreColor: '#8794a5'
+          height: 170
+          stacked: true
+          toolbar:
+            show: false
+        dataLabels:
+          enabled: false
+        grid:
+          borderColor: rgba(255,255,255,0.06)
+          strokeDashArray: 3
+        legend:
+          fontSize: 11px
+          itemMargin:
+            horizontal: 10
+            vertical: 2
+          labels:
+            colors: '#8794a5'
+          markers:
+            size: 5
+            strokeWidth: 0
+          show: true
+        markers:
+          size: 4
+          strokeWidth: 0
+        plotOptions:
+          bar:
+            borderRadius: 4
+            columnWidth: 55%
+        stroke:
+          curve: smooth
+          width: 0
+        tooltip:
+          theme: dark
+          x:
+            format: dd.MM.
+        xaxis:
+          labels:
+            format: dd.MM.
+          tooltip:
+            enabled: false
+        yaxis:
+          forceNiceScale: true
+          labels:
+            formatter: EVAL:function(v){ return (v===null||v===undefined)?'':Number(v).toLocaleString('de-DE',{minimumFractionDigits:0,maximumFractionDigits:1}); }
+          min: 0
+          max: 12
+          tickAmount: 4
+      card_mod:
+        style: |
+          ha-card { --ge-0: var(--nachtblau-violett, #b399d4); --ge-1: var(--nachtblau-blau, #7fb3d5); --ge-2: var(--nachtblau-tuerkis-hell, #77d4d0); --ge-3: var(--nachtblau-amber, #e6b566); }
+          ha-card {
+            background: none !important;
+            border: none !important;
+            box-shadow: none !important;
+          }
+          .apexcharts-legend-text { margin-left: 0 !important; padding-left: 6px !important; color: var(--nachtblau-text-sekundaer, #8794a5) !important; }
+          .apexcharts-series[data\:realIndex="0"], .apexcharts-legend-series[rel="1"] { --ge-c: var(--ge-0); }
+          .apexcharts-series[data\:realIndex="1"], .apexcharts-legend-series[rel="2"] { --ge-c: var(--ge-1); }
+          .apexcharts-series[data\:realIndex="2"], .apexcharts-legend-series[rel="3"] { --ge-c: var(--ge-2); }
+          .apexcharts-series[data\:realIndex="3"], .apexcharts-legend-series[rel="4"] { --ge-c: var(--ge-3); }
+          .apexcharts-bar-area { fill: var(--ge-c); stroke: var(--ge-c); }
+          .apexcharts-marker { fill: var(--ge-c); }
+          .apexcharts-xaxis-label, .apexcharts-yaxis-label { fill: var(--nachtblau-text-sekundaer, #8794a5); }
+          .apexcharts-gridline { stroke: var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)); }
+          .apexcharts-tooltip, .apexcharts-xaxistooltip, .apexcharts-yaxistooltip { background: var(--nachtblau-flaeche-erhoeht, #222b3c) !important; color: var(--nachtblau-text, #f2f5f8) !important; border: 1px solid var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; }
+          .apexcharts-tooltip { box-shadow: 0 8px 20px -10px var(--nachtblau-schatten, rgba(0, 0, 0, 0.7)) !important; font-size: 12px !important; }
+          .apexcharts-tooltip-title { background: var(--nachtblau-unterkachel, rgba(255, 255, 255, 0.028)) !important; border-bottom: 1px solid var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; font-size: 12px !important; padding: 4px 10px !important; margin-bottom: 2px !important; }
+          .apexcharts-tooltip-series-group.apexcharts-active, .apexcharts-tooltip-series-group:last-child { padding-bottom: 0 !important; }
+          .apexcharts-tooltip-y-group { padding: 2px 0 !important; }
+          .apexcharts-tooltip-marker { width: 12px !important; height: 12px !important; font-size: 13px !important; }
+          .apexcharts-tooltip-series-group-0 .apexcharts-tooltip-marker { color: var(--ge-0) !important; }
+          .apexcharts-tooltip-series-group-1 .apexcharts-tooltip-marker { color: var(--ge-1) !important; }
+          .apexcharts-tooltip-series-group-2 .apexcharts-tooltip-marker { color: var(--ge-2) !important; }
+          .apexcharts-tooltip-series-group-3 .apexcharts-tooltip-marker { color: var(--ge-3) !important; }
+      graph_span: 6d
+      header:
+        show: false
+      series:
+      - type: column
+        entity: input_number.iphone_2_nacht_tief
+        name: Tief
+        color: '#b399d4'
+        opacity: 1
+        stack_group: tag
+        show:
+          legend_value: false
+        data_generator: &nacht_gen |
+          // Ein Tag zeigt den Helferwert vom Tagesende, wenn das Ende der Nacht
+          // (input_datetime.iphone_2_nacht_ende, Zustand "JJJJ-MM-TT hh:mm:ss") an diesem Tag liegt;
+          // sonst leer (Nacht ohne Uhr: die Helfer behalten die Vornacht). Siehe Kopf.
+          // start liegt bei Zeitumstellung 1 h neben 0 Uhr (span.offset rechnet feste 24 h) -> +12 h, dann Tagesbeginn.
+          const ende='input_datetime.iphone_2_nacht_ende';
+          const t0=moment(start).add(12,'hour').startOf('day'), heute=moment().startOf('day');
+          const h=await hass.callWS({type:'history/history_during_period',start_time:t0.toISOString(),end_time:new Date().toISOString(),entity_ids:[entity.entity_id,ende],minimal_response:true,no_attributes:true,significant_changes_only:false});
+          // letzter gueltiger Zustand bis Zeitpunkt t (unavailable/unknown ueberspringen)
+          const at=(id,t)=>{ let v=null; for(const p of (h[id]||[])){ if(p.lu*1000>t) break; if(p.s!=='unknown'&&p.s!=='unavailable') v=p.s; } return v; };
+          const out=[];
+          for(const d=t0.clone(); !d.isAfter(heute); d.add(1,'day')){
+            const e=Math.min(d.clone().endOf('day').valueOf(),Date.now());
+            const en=at(ende,e);
+            const v=parseFloat(at(entity.entity_id,e));
+            const passt=!!en&&en.slice(0,10)===d.format('YYYY-MM-DD');
+            out.push([d.valueOf(), passt&&!isNaN(v) ? v/60 : null]);
+          }
+          return out;
+        unit: h
+      - type: column
+        entity: input_number.iphone_2_nacht_leicht
+        name: Leicht
+        color: '#7fb3d5'
+        opacity: 1
+        stack_group: tag
+        show:
+          legend_value: false
+        data_generator: *nacht_gen
+        unit: h
+      - type: column
+        entity: input_number.iphone_2_nacht_rem
+        name: REM
+        color: '#77d4d0'
+        opacity: 1
+        stack_group: tag
+        show:
+          legend_value: false
+        data_generator: *nacht_gen
+        unit: h
+      - type: column
+        entity: input_number.iphone_2_nacht_wach
+        name: Wach
+        color: '#e6b566'
+        opacity: 1
+        stack_group: tag
+        show:
+          legend_value: false
+        data_generator: *nacht_gen
+        unit: h
+      # 7 Naechte, die Achse reicht vom ersten bis zum heutigen Tag 0 Uhr (Saeulen stehen auf 0 Uhr)
+      span:
+        start: day
+        offset: -6d
+      stacked: true
+  - type: vertical-stack
+    visibility: *nur_person
+    card_mod: *huelle
+    cards:
+    - icon: mdi:lungs
+      type: custom:button-card
+      name: Vitalwerte
+      label: letzte Messwerte aus Samsung Health
+      show_icon: true
+      show_name: true
+      show_label: true
+      styles:
+        icon:
+        - width: 23px
+        - height: 23px
+        - --ha-icon-display: block
+        - color: 'var(--nachtblau-tuerkis-hell, #77d4d0)'
+        name: *kopf_name
+        label: *kopf_label
+        card: *kopf_card
+        grid:
+        - grid-template-areas: '"i n" "i l"'
+        - grid-template-columns: min-content 1fr
+        - grid-template-rows: min-content min-content
+        img_cell:
+        - width: 44px
+        - height: 44px
+        - border-radius: 13px
+        - margin-right: 14px
+        - align-self: center
+        - background: 'color-mix(in srgb, var(--nachtblau-tuerkis-hell, #77d4d0) 12%, transparent)'
+        - border: '1px solid color-mix(in srgb, var(--nachtblau-tuerkis-hell, #77d4d0) 24%, transparent)'
+      tap_action:
+        action: none
+    - icon: mdi:water-percent
+      type: custom:button-card
+      entity: sensor.iphone_2_oxygen_saturation
+      name: Blutsauerstoff
+      label: *messung_wert
+      show_icon: true
+      show_name: true
+      show_label: true
+      show_state: false
+      variables:
+        decimals: 0
+        unit: '%'
+        nacht: true
+      styles:
+        icon:
+        - width: 16px
+        - height: 16px
+        - --ha-icon-display: block
+        - color: 'var(--nachtblau-tuerkis-hell, #77d4d0)'
+        - align-self: center
+        name: *kachel_name
+        label:
+        - justify-self: start
+        - align-self: end
+        - font-size: 17px
+        - font-weight: 700
+        - letter-spacing: -0.02em
+        - color: 'var(--nachtblau-tuerkis-hell, #77d4d0)'
+        card:
+        - border-radius: 14px
+        - padding: 10px 12px
+        - box-shadow: none
+        - background: 'color-mix(in srgb, var(--nachtblau-tuerkis-hell, #77d4d0) 12%, transparent)'
+        - border: '1px solid color-mix(in srgb, var(--nachtblau-tuerkis-hell, #77d4d0) 24%, transparent)'
+        grid: *kachel_grid
+        img_cell: *kachel_img
+    - type: custom:button-card
+      show_icon: false
+      show_name: false
+      show_state: false
+      custom_fields:
+        info: |
+          [[[
+            // Welche Werte Samsung Health (noch) nicht an Health Connect gibt: live aus den Sensoren,
+            // damit der Hinweis verschwindet, sobald sie ankommen (Liste im Kopf).
+            const fehlt=[['sensor.iphone_2_resting_heart_rate','Ruhepuls'],['sensor.iphone_2_heart_rate_variability','HRV'],['sensor.iphone_2_respiratory_rate','Atemfrequenz'],['sensor.iphone_2_vo2_max','VO2max']]
+              .filter(([id])=>{ const s=states[id]; return !s||isNaN(parseFloat(s.state)); }).map(([,n])=>n);
+            if(!fehlt.length) return '';
+            return `<div style="font-size:11.5px;line-height:1.35;color:var(--nachtblau-text-sekundaer, #8794a5);text-align:left;">Noch nicht von Samsung Health geliefert: ${fehlt.join(', ')}.</div>`;
+          ]]]
+      styles:
+        card:
+        - background: none
+        - box-shadow: none
+        - border: none
+        - padding: 0 2px 2px
+        custom_fields:
+          info:
+          - width: 100%
+        grid:
+        - grid-template-areas: '"info"'
+      tap_action:
+        action: none
