@@ -167,10 +167,12 @@ Alle Karten, Views, Templates, Konfig-Dateien und Entwürfe nach Bereich. Titel,
 | Datei | Art | Titel | Karten | Platzhalter | Status |
 |---|---|---|---|---|---|
 | [`bewegungsspur-konfig.yaml`](personen/bewegungsspur-konfig.yaml) | konfig | Bewegungsspur – Valhalla-Abruf fuer das Einrasten auf Strassen | – | – | aktiv |
+| [`gesundheit-android-view.yaml`](personen/gesundheit-android-view.yaml) | view | Gesundheit (Android) – Ansicht fuer die zweite Person | apexcharts-card, button-card, card-mod, decluttering-card | `sensor.iphone_*`, `input_*.iphone_*`, `benutzer_id_1/benutzer_id_2` | aktiv |
 | [`gesundheit-meldungen-konfig.yaml`](personen/gesundheit-meldungen-konfig.yaml) | konfig | Gesundheit – Morgen-Briefing, Frueherkennung, Bewegung, Wochenbericht, Schalter | – | `sensor.iphone_*`, `notify.mobile_app_iphone` | aktiv |
 | [`gesundheit-view.yaml`](personen/gesundheit-view.yaml) | view | Gesundheit – komplette Ansicht | apexcharts-card, button-card, card-mod, decluttering-card, ha-training-card | `sensor.iphone_*`, `notify.mobile_app_iphone`, `benutzer_id_1/benutzer_id_2` | aktiv |
 | [`owlet-smart-sock-karte.yaml`](personen/owlet-smart-sock-karte.yaml) | karte | Owlet Smart Sock – Referenz des Nachtblau-Stils | button-card, card-mod | `*_seriennr` | aktiv |
-| [`person-presence-karte.yaml`](personen/person-presence-karte.yaml) | karte | Personen-Praesenz | button-card | `person.bewohner`, `sensor.iphone_*`, `sensor.places_bewohner` | aktiv |
+| [`person-presence-karte.yaml`](personen/person-presence-karte.yaml) | karte | Personen-Praesenz | button-card | `person.bewohner`, `sensor.iphone_*`, `input_*.iphone_*`, `sensor.places_bewohner` | aktiv |
+| [`schlaf-android-konfig.yaml`](personen/schlaf-android-konfig.yaml) | konfig | Schlaf (Android) – Eintraege einer Nacht zusammenfuehren | – | `sensor.iphone_*`, `input_*.iphone_*` | aktiv |
 
 ## flugradar
 

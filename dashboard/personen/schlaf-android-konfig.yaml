@@ -1,0 +1,184 @@
+# ============================================================================
+# Schlaf (Android) – Eintraege einer Nacht zusammenfuehren
+# ----------------------------------------------------------------------------
+# Art:           konfig
+# Bereich:       personen
+# Status:        aktiv
+# Einfuegen:     configuration.yaml unter homeassistant: packages:
+#                (oder die Automation im YAML-Editor der UI)
+# Platzhalter:   sensor.iphone_*, input_*.iphone_*
+#                (vor dem Einfuegen ersetzen, siehe README.md)
+# ============================================================================
+# Warum: Samsung Health schreibt eine Nacht teils als mehrere Schlafeintraege
+# nach Health Connect (02.12.2026: ein langer Eintrag bis zum ersten Aufwachen,
+# eine Minute spaeter ein zweiter mit 25 min). Die Sensoren der Companion App
+# zeigen nur den LETZTEN Eintrag; der lange war nach einer halben Stunde
+# ueberschrieben, Tief- und REM-Schlaf standen auf unknown. Auf dem iPhone
+# fasst die App die Nacht selbst zusammen, dort braucht es das nicht.
+#
+# Was die Automation tut: Sie summiert die Eintraege einer Nacht in fuenf
+# Zahl-Helfern (Schlaf, Tief, REM, Leicht, Wach; Schlaf ohne Wach, wie der
+# Sensor sleep_duration) und haelt Beginn und Ende der Nacht fest.
+#   - Gleiche Nacht: ein neuer Eintrag beginnt hoechstens 60 min nach dem Ende
+#     der bisherigen.
+#   - Neue Nacht: Beginn zwischen 18 und 6 Uhr. Ein Eintrag am Tag
+#     (Mittagsschlaf) zaehlt nicht und ueberschreibt die Nacht nicht.
+#   - Liefert die App denselben Eintrag (gleicher startTime) erneut mit
+#     anderen Werten, ersetzt er seinen alten Anteil; dafuer merkt sich
+#     input_text.iphone_2_nacht_letzter_eintrag "startTime|Schlaf|Tief|REM|
+#     Leicht|Wach" des letzten gezaehlten Eintrags.
+#   - Gezaehlt wird nur, wenn alle fuenf Sensoren denselben startTime und
+#     endTime haben: Die App schreibt sie nacheinander (mode: queued, der
+#     letzte Lauf sieht alles). unknown zaehlt 0 (ein kurzer Eintrag ohne
+#     Tiefschlaf meldet Tief als unknown).
+# Durchgespielt (Template-Test 02.12.2026): gleicher Eintrag erneut -> nichts;
+# derselbe Eintrag verlaengert -> alter Anteil ersetzt; weiterer Eintrag 20 min
+# spaeter -> addiert; Mittagsschlaf -> nichts; naechste Nacht 22:40 -> neu;
+# aelterer Eintrag -> nichts.
+#
+# Die Berechnung steht in einzelnen variables-Schritten unter actions, nicht in
+# einem variables-Block oben: Die UI speichert die Schluessel eines Blocks
+# alphabetisch, ein Block rendert sie aber der Reihe nach (ein Schluessel, der
+# einen spaeter einsortierten liest, saehe ihn undefiniert).
+#
+# ERFORDERLICH (UI, Einstellungen > Geraete & Dienste > Helfer, ohne Startwert):
+#   Zahl, Eingabefeld, 0-1440, Schritt 1, Einheit min:
+#     input_number.iphone_2_nacht_schlaf
+#     input_number.iphone_2_nacht_tief
+#     input_number.iphone_2_nacht_rem
+#     input_number.iphone_2_nacht_leicht
+#     input_number.iphone_2_nacht_wach
+#   Datum und Uhrzeit:
+#     input_datetime.iphone_2_nacht_beginn
+#     input_datetime.iphone_2_nacht_ende
+#   Text, max. 100 Zeichen:
+#     input_text.iphone_2_nacht_letzter_eintrag
+#   In der Companion App (Android) unter Sensoren eingeschaltet:
+#     Sleep duration, Deep/Light/REM sleep duration, Awake duration
+#   (das Freischalten nur in Home Assistant nimmt die App zurueck).
+#   Am ersten Tag die Helfer einmal von Hand auf die laufende Nacht setzen,
+#   sonst beginnt die Zaehlung mit der naechsten Nacht.
+#
+# Nutzer: Raum Gesundheit im Popup der Personenkarte (person-presence-karte.yaml,
+# schlaf_nacht = input_datetime.iphone_2_nacht_ende, schlaf_nacht_ist_ende: true).
+
+automation:
+  - id: schlaf_nacht_android_zusammenfuehren
+    alias: "Schlaf: Nacht (Android) zusammenfuehren"
+    description: >-
+      Summiert die Schlafeintraege einer Nacht aus Health Connect in
+      input_number.iphone_2_nacht_*; Regeln im Kopf von schlaf-android-konfig.yaml.
+    mode: queued
+    max: 10
+    triggers:
+      - trigger: state
+        entity_id:
+          - sensor.iphone_2_sleep_duration
+          - sensor.iphone_2_deep_sleep_duration
+          - sensor.iphone_2_rem_sleep_duration
+          - sensor.iphone_2_light_sleep_duration
+          - sensor.iphone_2_awake_duration
+        note: >-
+          Ohne to/from: auch reine Attributwechsel (neuer startTime bei gleichem
+          Wert) loesen aus.
+    actions:
+      - note: "Schritt 1: Konstanten"
+        variables:
+          p: sensor.iphone_2_
+          arten:
+            - sleep_duration
+            - deep_sleep_duration
+            - rem_sleep_duration
+            - light_sleep_duration
+            - awake_duration
+          ziele:
+            - input_number.iphone_2_nacht_schlaf
+            - input_number.iphone_2_nacht_tief
+            - input_number.iphone_2_nacht_rem
+            - input_number.iphone_2_nacht_leicht
+            - input_number.iphone_2_nacht_wach
+      - note: "Schritt 2: Rohwerte"
+        variables:
+          s: "{{ state_attr('sensor.iphone_2_sleep_duration', 'startTime') }}"
+          e: "{{ state_attr('sensor.iphone_2_sleep_duration', 'endTime') }}"
+          gespeichert: "{{ states('input_text.iphone_2_nacht_letzter_eintrag') }}"
+          t_ende: "{{ state_attr('input_datetime.iphone_2_nacht_ende', 'timestamp') | float(0) }}"
+      - note: "Schritt 3: alle fuenf Sensoren zum selben Eintrag? unknown zaehlt 0"
+        variables:
+          konsistent: >-
+            {{ s is string and e is string
+               and (arten | map('regex_replace', '^', p) | map('state_attr', 'startTime') | unique | list) == [s]
+               and (arten | map('regex_replace', '^', p) | map('state_attr', 'endTime') | unique | list) == [e] }}
+          werte: "{{ arten | map('regex_replace', '^', p) | map('states') | map('float', 0) | map('round') | map('int') | list }}"
+          alt: "{{ gespeichert.split('|') }}"
+      - variables:
+          sig: "{{ s ~ '|' ~ werte | join('|') }}"
+          alt_ok: "{{ alt | count == 6 }}"
+          ist: "{{ ziele | map('states') | map('float', 0) | map('int') | list }}"
+          t_neu: "{{ as_timestamp(s, 0) if konsistent else 0 }}"
+          stunde: "{{ (s | as_datetime | as_local).hour if konsistent else -1 }}"
+      - variables:
+          t_alt: "{{ as_timestamp(alt[0], 0) if alt_ok else 0 }}"
+      - note: >-
+          ersetzen: derselbe Eintrag mit neuen Werten; anhaengen: hoechstens
+          60 min nach Nachtende; neu: Beginn 18-6 Uhr; sonst nichts
+        variables:
+          fall: >-
+            {{ 'nichts' if (not konsistent or sig == gespeichert)
+               else 'ersetzen' if (alt_ok and s == alt[0])
+               else 'anhaengen' if (t_neu > t_alt and t_ende > 0 and t_neu - t_ende <= 3600)
+               else 'neu' if (t_neu > t_alt and (stunde >= 18 or stunde < 6))
+               else 'nichts' }}
+      - condition: template
+        value_template: "{{ fall != 'nichts' }}"
+        note: Kein nativer Vergleich fuer Attributgleichheit ueber fuenf Sensoren.
+      - variables:
+          summe: >-
+            {% set ns = namespace(l=[]) %}{% for i in range(5) %}{% set ns.l = ns.l + [
+            (ist[i] + werte[i] - (alt[i+1] | int(0))) if fall == 'ersetzen'
+            else (ist[i] + werte[i]) if fall == 'anhaengen' else werte[i] ] %}{% endfor %}{{ ns.l }}
+          ende_neu: "{{ ([t_ende, as_timestamp(e, 0)] | max) if fall in ['ersetzen', 'anhaengen'] else as_timestamp(e, 0) }}"
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.iphone_2_nacht_schlaf
+        data:
+          value: "{{ [summe[0], 1440] | min }}"
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.iphone_2_nacht_tief
+        data:
+          value: "{{ [summe[1], 1440] | min }}"
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.iphone_2_nacht_rem
+        data:
+          value: "{{ [summe[2], 1440] | min }}"
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.iphone_2_nacht_leicht
+        data:
+          value: "{{ [summe[3], 1440] | min }}"
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.iphone_2_nacht_wach
+        data:
+          value: "{{ [summe[4], 1440] | min }}"
+      - if:
+          - condition: template
+            value_template: "{{ fall == 'neu' }}"
+        then:
+          - action: input_datetime.set_datetime
+            target:
+              entity_id: input_datetime.iphone_2_nacht_beginn
+            data:
+              timestamp: "{{ t_neu }}"
+      - action: input_datetime.set_datetime
+        target:
+          entity_id: input_datetime.iphone_2_nacht_ende
+        data:
+          timestamp: "{{ ende_neu }}"
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.iphone_2_nacht_letzter_eintrag
+        data:
+          value: "{{ sig }}"
