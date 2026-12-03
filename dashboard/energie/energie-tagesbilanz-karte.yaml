@@ -1,0 +1,187 @@
+# ============================================================================
+# Tagesbilanz – Autarkie jetzt und heute, Herkunft des Stroms
+# ----------------------------------------------------------------------------
+# Art:           karte
+# Bereich:       energie
+# Status:        aktiv
+# Karten:        button-card, card-mod
+# Templates:     keine
+# Einfuegen:     Karte hinzufuegen -> Manuell
+# Platzhalter:   sensor.pv_anlage_*
+#                (vor dem Einfuegen ersetzen, siehe README.md)
+# ============================================================================
+# Kopf und Tageszeile des frueheren Energieflusses
+# (archiv/energie-flow-karte.yaml), ohne das animierte Diagramm. Seit
+# 29.11.2026 in der Energie-View: Die Livewerte des Diagramms (Solar, Netz,
+# Hausbedarf, Akku) zeigt dort eine private Karte (nicht im Repo), die
+# Verbraucher jetzt energie-verbraucher-karte.yaml. So steht jeder Livewert
+# an einer Stelle.
+#
+# KOPF: Autarkie jetzt = 1 - Netzbezug / Hausbedarf, Netzbezug erst ab 15 W.
+# Das Badge zeigt Netzbezug (ueber 15 W), Einspeisung (unter -15 W) oder
+# Autark; Kachel und Badge nehmen dessen Farbe an.
+#
+# TAGESZEILE: Autarkie heute als Ring (1 - Netznutzung / Hausverbrauch, wie
+# die Monatsbilanz), daneben der Hausverbrauch heute und seine Herkunft als
+# Balken mit Netz, PV und Akku (nur Anteile ueber 0; fehlt ein Wert, bleibt
+# der Balken leer, weil ein Teilbalken vollstaendig aussaehe). Darunter die
+# Einspeisung heute (sensor.solar_uberschuss_daily), getrennt, weil sie nicht
+# zum Hausverbrauch gehoert. Tippen oeffnet den Hausverbrauch heute.
+#
+# FARBEN nach DESIGN.md: Netzbezug rot, Einspeisung und Autarkie Mint, Akku
+# blau, PV als hellgelbe Flaeche mit Rand im Grafik-Ton (nachtblau-
+# sonnengelb-grafik), weil sie im Balken an Rot stoesst.
+#
+# Sensoren: sensor.smart_meter_netzbezug (W, >0 Bezug),
+# sensor.pv_anlage_hausbedarf (W), Tageswerte
+# pv_anlage_taglicher_hausverbrauch, _tagliche_netznutzung,
+# _tagliche_pv_hausabgabe, _tagliche_akku_hausabgabe und
+# sensor.solar_uberschuss_daily (kWh).
+#
+# Voraussetzung: custom:button-card (getestet v7.0.1) + card-mod (HACS).
+# ============================================================================
+type: vertical-stack
+card_mod:
+  style: |
+    #root {
+      background: linear-gradient(180deg, var(--nachtblau-huelle-oben, #1b2231) 0%, var(--nachtblau-huelle-unten, #171d29) 55%) !important;
+      border: 1px solid var(--nachtblau-huelle-rand, rgba(255, 255, 255, 0.05)) !important;
+      border-radius: 22px !important;
+      box-shadow: 0 18px 44px -22px var(--nachtblau-schatten, rgba(0, 0, 0, 0.7)) !important;
+      padding: 16px 18px !important;
+      gap: 8px !important;
+    }
+cards:
+  # ---- Kopf: Zustandskachel, Autarkie jetzt, Badge ----
+  - type: custom:button-card
+    icon: mdi:transmission-tower
+    name: Tagesbilanz
+    show_icon: true
+    show_name: true
+    show_label: true
+    show_state: false
+    tap_action: { action: none }
+    variables:
+      zustand: |
+        [[[
+          const s=states['sensor.smart_meter_netzbezug']; const netz=s?parseFloat(s.state):NaN;
+          if(isNaN(netz)) return {txt:'Keine Daten', c:'var(--nachtblau-text-sekundaer, #8794a5)'};
+          if(netz>15) return {txt:'Netzbezug', c:'var(--nachtblau-rot, #f0736a)'};
+          if(netz<-15) return {txt:'Einspeisung', c:'var(--nachtblau-mint, #89d2b0)'};
+          return {txt:'Autark', c:'var(--nachtblau-mint, #89d2b0)'};
+        ]]]
+    label: |
+      [[[
+        const g=(id)=>{ const s=states[id]; return s?parseFloat(s.state):NaN; };
+        const netz=g('sensor.smart_meter_netzbezug'), haus=g('sensor.pv_anlage_hausbedarf');
+        const imp=(!isNaN(netz)&&netz>15)?netz:0;
+        const jetzt=(!isNaN(haus)&&haus>0) ? Math.round(Math.max(0,Math.min(1,1-imp/haus))*100)+' %' : '–';
+        return `Autarkie jetzt ${jetzt}`;
+      ]]]
+    custom_fields:
+      badge: |
+        [[[
+          const z=variables.zustand, c=z.c;
+          return `<span style="display:inline-flex;align-items:center;gap:6px;color:${c};background:color-mix(in srgb, ${c} 12%, transparent);border:1px solid color-mix(in srgb, ${c} 24%, transparent);font-size:13px;font-weight:700;padding:6px 12px;border-radius:12px;white-space:nowrap;">
+            <span style="width:8px;height:8px;border-radius:50%;background:${c};box-shadow:0 0 0 3px color-mix(in srgb, ${c} 18%, transparent);"></span>${z.txt}</span>`;
+        ]]]
+    styles:
+      card:
+        - background: none
+        - box-shadow: none
+        - border: none
+        - padding: 2px 2px 4px
+      grid:
+        - grid-template-areas: '"i n badge" "i l badge"'
+        - grid-template-columns: min-content 1fr min-content
+        - grid-template-rows: min-content min-content
+      img_cell:
+        - width: 44px
+        - height: 44px
+        - border-radius: 13px
+        - margin-right: 14px
+        - align-self: center
+        - background: '[[[ return "color-mix(in srgb, " + variables.zustand.c + " 16%, transparent)"; ]]]'
+        - border: '[[[ return "1px solid color-mix(in srgb, " + variables.zustand.c + " 24%, transparent)"; ]]]'
+      icon:
+        - width: 23px
+        - height: 23px
+        - color: '[[[ return variables.zustand.c; ]]]'
+        - --ha-icon-display: block
+      name:
+        - justify-self: start
+        - align-self: end
+        - font-size: 17px
+        - font-weight: 700
+        - letter-spacing: -0.02em
+        - color: 'var(--nachtblau-text, #f2f5f8)'
+      label:
+        - justify-self: start
+        - align-self: start
+        - font-size: 12px
+        - color: 'var(--nachtblau-text-sekundaer, #8794a5)'
+        - font-variant-numeric: tabular-nums
+      custom_fields:
+        badge: [ justify-self: end, align-self: center ]
+
+  # ---- Tageszeile: Autarkie heute, Herkunft des Stroms, Einspeisung ----
+  - type: custom:button-card
+    entity: sensor.pv_anlage_taglicher_hausverbrauch
+    show_icon: false
+    show_name: false
+    show_state: false
+    tap_action: { action: more-info }
+    custom_fields:
+      heute: |
+        [[[
+          const g=(id)=>{ const s=states[id]; return s?parseFloat(s.state):NaN; };
+          const use=g('sensor.pv_anlage_taglicher_hausverbrauch'), grid=g('sensor.pv_anlage_tagliche_netznutzung');
+          const ex=g('sensor.solar_uberschuss_daily');
+          const kwh=(x)=>isNaN(x)?'–':x.toFixed(2).replace('.',',')+' kWh';
+          const all=[
+            [grid,                                                 'var(--nachtblau-rot, #f0736a)', 'Netz'],
+            [g('sensor.pv_anlage_tagliche_pv_hausabgabe'),   '#e6c15a', 'PV', 'var(--nachtblau-sonnengelb-grafik, #e6c15a)'],
+            [g('sensor.pv_anlage_tagliche_akku_hausabgabe'), 'var(--nachtblau-blau, #7fb3d5)', 'Akku']
+          ];
+          // Fehlt ein Wert, bleibt der Balken leer: ein Teilbalken saehe vollstaendig aus
+          const ok=all.every(s=>!isNaN(s[0]));
+          const segs=ok ? all.filter(s=>s[0]>0) : all;
+          const tot=segs.reduce((a,s)=>a+(s[0]||0),0)||1;
+          const bar=!ok ? '' : segs.map(s=>`<i style="display:block;height:100%;width:${(s[0]/tot*100).toFixed(1)}%;background:${s[1]};${s[3]?`box-shadow:inset 0 0 0 1px ${s[3]};`:''}"></i>`).join('');
+          const leg=segs.map(s=>`<span style="display:inline-flex;align-items:center;gap:6px;"><i style="width:7px;height:7px;border-radius:50%;background:${s[1]};${s[3]?`box-shadow:inset 0 0 0 1px ${s[3]};`:''}display:inline-block;"></i>${s[2]} ${kwh(s[0])}</span>`).join('');
+          // Autarkie heute = Anteil von PV und Akku am Hausverbrauch (gleiche Formel wie die Monatsbilanz)
+          const aut=(use>0&&!isNaN(grid)) ? Math.max(0,Math.min(1,1-grid/use)) : NaN;
+          const C=2*Math.PI*28.5, len=isNaN(aut)?0:aut*C;
+          const ring=`<div style="position:relative;width:64px;height:64px;flex:none;">
+            <svg viewBox="0 0 64 64" width="64" height="64" style="display:block;transform:rotate(-90deg);">
+              <circle cx="32" cy="32" r="28.5" fill="none" style="stroke:var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06))" stroke-width="7"/>
+              ${len>0.5?`<circle cx="32" cy="32" r="28.5" fill="none" style="stroke:var(--nachtblau-mint, #89d2b0)" stroke-width="7" stroke-linecap="round" stroke-dasharray="${len.toFixed(1)} ${C.toFixed(1)}"/>`:''}
+            </svg>
+            <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1;">
+              <b style="font-size:17px;font-weight:750;letter-spacing:-0.02em;color:var(--nachtblau-text, #f2f5f8);font-variant-numeric:tabular-nums;">${isNaN(aut)?'–':Math.round(aut*100)+'%'}</b>
+              <span style="font-size:10px;color:var(--nachtblau-text-sekundaer, #8794a5);margin-top:3px;">autark</span></div></div>`;
+          return `<div style="display:flex;flex-direction:column;gap:10px;">
+            <div style="display:flex;gap:14px;align-items:center;">${ring}
+              <div style="display:flex;flex-direction:column;gap:8px;flex:1;min-width:0;">
+                <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;">
+                  <span style="font-size:12px;color:var(--nachtblau-text-sekundaer, #8794a5);">Heute · Herkunft des Stroms</span>
+                  <b style="font-size:13px;color:var(--nachtblau-text, #f2f5f8);font-variant-numeric:tabular-nums;white-space:nowrap;">${kwh(use)}</b></div>
+                <div style="display:flex;height:8px;border-radius:999px;overflow:hidden;gap:2px;background:var(--nachtblau-neutral-kachel, rgba(255, 255, 255, 0.05));">${bar}</div>
+                <div style="display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--nachtblau-label, #b4c0cf);font-variant-numeric:tabular-nums;">${leg}</div>
+              </div></div>
+            <div style="display:flex;justify-content:space-between;gap:10px;border-top:1px solid var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06));padding-top:8px;font-size:12px;color:var(--nachtblau-label, #b4c0cf);font-variant-numeric:tabular-nums;">
+              <span style="display:inline-flex;align-items:center;gap:6px;"><ha-icon icon="mdi:transmission-tower-export" style="--mdc-icon-size:15px;color:var(--nachtblau-mint, #89d2b0);"></ha-icon>Eingespeist heute</span>
+              <b style="color:var(--nachtblau-mint, #89d2b0);font-weight:700;">${kwh(ex)}</b></div>
+          </div>`;
+        ]]]
+    styles:
+      card:
+        - background: 'var(--nachtblau-unterkachel, rgba(255, 255, 255, 0.028))'
+        - border: 1px solid var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06))
+        - border-radius: 16px
+        - box-shadow: none
+        - padding: 12px 14px
+      grid:
+        - grid-template-areas: '"heute"'
+      custom_fields:
+        heute: [ width: 100%, text-align: left ]

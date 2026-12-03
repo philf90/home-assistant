@@ -757,7 +757,7 @@ Bildrand. Die Rauchalarm-Karte (`rauchalarm-karte.yaml`) zeigt im Alarm zwei
 Ringe um das Symbol der gefüllten Kachel nach demselben Muster, dreimal ab
 dem ersten Zeichnen der Karte, danach steht der Schein; die Phase hängt an
 diesem Zeitpunkt, damit das minütliche Neuzeichnen sie nicht neu startet.
-Das Energiefluss-Diagramm (`energie-flow-karte.yaml`, Entwurf und Messwerte in `energiefluss.html`) bewegt nur die Leitungen:
+Das Energiefluss-Diagramm (`energie-flow-karte.yaml`, seit 29.11.2026 im Archiv; Entwurf und Messwerte in `energiefluss.html`) bewegt nur die Leitungen:
 Lichtstriche in der Farbe der Quelle bzw. des Verbrauchers auf einer Spur in
 der Stufe „Fläche“ (0,12), Breite und Tempo logarithmisch nach Leistung in
 sechs Stufen. Weil die Karte bei jedem Sensor-Update neu zeichnet (gemessen
