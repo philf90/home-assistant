@@ -10,7 +10,7 @@
 #                oberste Ebene unter button_card_templates:
 # Platzhalter:   keine
 # ============================================================================
-# Daten: HACS-Integration "Flightradar24" (AlexandrErohin, getestet v2.3.0),
+# Daten: HACS-Integration "Flightradar24" (AlexandrErohin, getestet v2.8.0),
 # Sensor sensor.flightradar24_current_in_area, Attribut "flights" (Liste mit
 # Position, Hoehe, Kurs, Route, Typ, Kennzeichen, Foto-URL, Spur
 # "coordinates"). Einrichtung: Einstellungen > Geraete & Dienste >
@@ -57,6 +57,19 @@
 #   HA-Tastenkuerzel). Die Integration sucht innerhalb von text.set_value
 #   (exakte Flugnummer, Callsign oder Kennzeichen); ohne Treffer schreibt sie
 #   nur ins Log, die Karte meldet das nach 4 s selbst.
+# Verfolgte Fluege (P10), ab Integration v2.8.0:
+#   - Status aus segment_state (api/flight.py): scheduled "geplant",
+#     departed "rollt", airborne "in der Luft", landed "gelandet", arrived
+#     "am Gate", lost "kein Signal" (beendet ohne Bestaetigung, ohne Event).
+#     Ohne segment_state (Kennzeichen-Eintrag zwischen zwei Fluegen) wie
+#     bisher aus tracked_type, time_real_arrival, on_ground und latitude.
+#     has_landed gibt es seit v2.8.0 nicht mehr. Nach der Ankunft setzt die
+#     Integration einen Flugnummer-Eintrag auf tracked_type "schedule", bis die
+#     Suche den naechsten Umlauf findet; deshalb segment_state vor tracked_type.
+#   - tracked_query ist die Eingabe aus "Verfolgen" (gross, ohne Leerzeichen).
+#     Bestaetigung ("wird verfolgt") und "Nicht mehr verfolgen" nutzen sie;
+#     remove_track sucht zuerst danach, sonst traefe das X am Kennzeichen-
+#     Eintrag eine verfolgte Flugnummer, die dasselbe Flugzeug gerade fliegt.
 # button-card: custom_fields tragen class "ellipsis" (white-space: nowrap);
 #   mehrzeilige Inhalte setzen white-space: normal. Arrays aus Templates
 #   (z. B. Listen in variables) werden verkettet, nicht ersetzt (helpers.ts).
@@ -141,7 +154,7 @@ button_card_templates:
       fr: |
         [[[
           // VERSION bei jeder Aenderung an diesem Block erhoehen (siehe Kopf).
-          const VERSION = 22, vorher = window.__flugradar;
+          const VERSION = 23, vorher = window.__flugradar;
           if (vorher && vorher.version === VERSION) { vorher.hass = hass; vorher.ausUrl(); return vorher; }
           if (vorher) {
             if (vorher.subs) vorher.subs.clear();
@@ -1012,10 +1025,16 @@ button_card_templates:
             return Array.isArray(l) ? l : [];
           };
           fr.kennung = f => f.flight_number || f.callsign || f.aircraft_registration || '';
-          fr.status = f => f.tracked_type === 'schedule' ? ['var(--nachtblau-text-sekundaer, #8794a5)', 'geplant']
-            : f.time_real_arrival || f.has_landed ? ['var(--nachtblau-gruen, #a6d49e)', 'gelandet']
-            : f.on_ground ? ['var(--nachtblau-text-sekundaer, #8794a5)', 'am Boden']
-            : f.latitude != null ? ['var(--nachtblau-blau, #7fb3d5)', 'in der Luft'] : ['var(--nachtblau-text-sekundaer, #8794a5)', 'gesucht'];
+          // Status ab Integration v2.8.0 aus segment_state (siehe Kopf), sonst wie bisher
+          fr.SEGMENT = { scheduled: ['grau', 'geplant'], departed: ['grau', 'rollt'], airborne: ['blau', 'in der Luft'], landed: ['gruen', 'gelandet'], arrived: ['gruen', 'am Gate'], lost: ['amber', 'kein Signal'] };
+          fr.status = f => {
+            const s = fr.SEGMENT[f.segment_state], C = fr.FARBE;
+            if (s) return [C[s[0]], s[1]];
+            return f.tracked_type === 'schedule' ? [C.grau, 'geplant']
+              : f.time_real_arrival ? [C.gruen, 'gelandet']
+              : f.on_ground ? [C.grau, 'am Boden']
+              : f.latitude != null ? [C.blau, 'in der Luft'] : [C.grau, 'gesucht'];
+          };
           fr.verfolgtListe = () => {
             if (!fr.hass || !fr.hass.states[VERFOLGT]) return fr.hinweis(`${VERFOLGT} fehlt – ist die Integration Flightradar24 eingerichtet?`);
             const l = fr.verfolgt();
@@ -1038,7 +1057,7 @@ button_card_templates:
                       <div style="font-size:12px;color:var(--nachtblau-text-sekundaer, #8794a5);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${wer || (f.airport_origin_city || f.airport_destination_city ? fr.esc(f.airport_origin_city || '?') + ' → ' + fr.esc(f.airport_destination_city || '?') : '–')}</div>
                     </div>
                     ${fr.chip(c, t)}
-                    <button type="button" aria-label="Nicht mehr verfolgen" ${fr.tippAttr(`window.__flugradar.entferne('${fr.esc(nr).replace(/[^A-Za-z0-9-]/g, '')}')`)} style="width:32px;height:32px;padding:0;border-radius:10px;border:1px solid var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06));background:var(--nachtblau-neutral-kachel, rgba(255, 255, 255, 0.05));color:var(--nachtblau-label, #b4c0cf);display:grid;place-items:center;cursor:pointer;"><svg viewBox="0 0 24 24" width="16" height="16"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+                    <button type="button" aria-label="Nicht mehr verfolgen" ${fr.tippAttr(`window.__flugradar.entferne('${fr.esc(f.tracked_query || nr).replace(/[^A-Za-z0-9-]/g, '')}')`)} style="width:32px;height:32px;padding:0;border-radius:10px;border:1px solid var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06));background:var(--nachtblau-neutral-kachel, rgba(255, 255, 255, 0.05));color:var(--nachtblau-label, #b4c0cf);display:grid;place-items:center;cursor:pointer;"><svg viewBox="0 0 24 24" width="16" height="16"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
                   </div>
                   ${zeiten}
                 </div>`;
@@ -1052,7 +1071,7 @@ button_card_templates:
               <button type="button" ${fr.tippAttr('window.__flugradar.verfolge(this)')} style="${F}font-size:13px;font-weight:700;color:var(--nachtblau-blau, #7fb3d5);background:color-mix(in srgb, var(--nachtblau-blau, #7fb3d5) 12%, transparent);border:1px solid color-mix(in srgb, var(--nachtblau-blau, #7fb3d5) 24%, transparent);border-radius:12px;padding:0 14px;cursor:pointer;">Verfolgen</button>
               <div data-fr-status style="grid-column:1/-1;white-space:normal;font-size:12px;color:var(--nachtblau-text-sekundaer, #8794a5);min-height:16px;"></div>
             </div>`;
-          fr.gefunden = v => fr.verfolgt().some(f => [f.flight_number, f.callsign, f.aircraft_registration].some(x => x && String(x).toUpperCase() === v));
+          fr.gefunden = v => fr.verfolgt().some(f => [f.tracked_query, f.flight_number, f.callsign, f.aircraft_registration].some(x => x && String(x).toUpperCase() === v));
           fr.verfolge = el => {
             const box = el.closest('[data-fr-eingabe]'), inp = box.querySelector('input'), st = box.querySelector('[data-fr-status]');
             const v = (inp.value || '').trim().toUpperCase().replace(/\s+/g, '');
