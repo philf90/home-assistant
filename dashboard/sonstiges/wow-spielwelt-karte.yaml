@@ -4,7 +4,7 @@
 # Art:           karte
 # Bereich:       sonstiges
 # Status:        aktiv
-# Karten:        button-card, apexcharts-card, card-mod
+# Karten:        button-card, card-mod, plotly-graph
 # Templates:     keine
 # Einfuegen:     Karte hinzufuegen -> Manuell
 # Platzhalter:   keine
@@ -16,7 +16,7 @@
 #            Fortschritt der laufenden Woche als Balken; darunter Preis der
 #            WoW-Marke in Gold und je Realm Server online/offline,
 #            Bevoelkerung und Warteschlange
-#   Verlauf  Preis der WoW-Marke der letzten 7 Tage (apexcharts-card,
+#   Verlauf  Preis der WoW-Marke der letzten 7 Tage (plotly-graph,
 #            Stundenmittel aus dem Verlauf; die Standard-Aufbewahrung von
 #            10 Tagen reicht dafuer)
 # Realms: alle Server-Sensoren binary_sensor.<welt>_server_<realm>, also
@@ -48,17 +48,17 @@
 # wenn die API einen Preis liefert. Fehlt der Reset, bleibt die Zeile unter
 # dem Namen leer; fehlt die Marke, fallen ihre Kachel und der Verlauf weg und
 # die Realms stehen allein. Das Diagramm liest seine Entitaet fest aus
-# series.entity, nicht aus variables.welt.
+# entities[0].entity, nicht aus variables.welt.
 #
 # Farben: Nachtblau-Theme-Variablen mit dunklem Rueckfall, Akzent Rose (Bereich
 # Freizeit). Server online Gruen, offline Rot, Warteschlange Amber (Hinweis);
 # der Zustand steht immer auch als Wort in der Pille. Das Diagramm faerbt per
-# card-mod-CSS nach Modus, weil apexcharts-card bei einem Themewechsel nicht
-# neu zeichnet (wie energie-monatsbilanz-karte.yaml); die Farbe unter series
+# card-mod-CSS nach Modus, weil Plotly bei einem Themewechsel nicht neu
+# zeichnet (wie energie-monatsbilanz-karte.yaml); die Farbe unter entities
 # ist der dunkle Wert und gilt nur ohne card-mod.
 #
-# Voraussetzung: custom:button-card, custom:apexcharts-card (getestet
-# v2.2.3) und card-mod (HACS), dazu die HACS-Integration "WoW Charakter"
+# Voraussetzung: custom:button-card, custom:plotly-graph (getestet
+# 4.0.2) und card-mod (HACS), dazu die HACS-Integration "WoW Charakter"
 # (philf90/HA-WOW) ab 0.3.0, fuer die Season-Kachel ab 0.30.0.
 type: custom:button-card
 show_icon: true
@@ -212,58 +212,93 @@ custom_fields:
     ]]]
   verlauf:
     card:
-      type: custom:apexcharts-card
-      graph_span: 7d
-      header:
-        show: false
-      show:
-        last_updated: false
-      apex_config:
-        chart:
-          height: 120
-        legend:
-          show: false
-        grid:
-          padding:
-            left: 4
-            right: 8
-        tooltip:
-          x:
-            format: 'dd.MM. HH:mm'
-      yaxis:
-        - decimals: 0
-          apex_config:
-            tickAmount: 2
-      series:
+      type: custom:plotly-graph
+      hours_to_show: 7d
+      refresh_interval: auto
+      ha_theme: false
+      extended_touch_support: false
+      config:
+        displayModeBar: false
+        scrollZoom: false
+        doubleClick: false
+      entities:
         - entity: sensor.wow_spielwelt_eu_wow_marke
           name: WoW-Marke
-          type: line
-          # Dunkler Wert; das CSS unten setzt die Farbe je Modus
-          color: '#e6a0c4'
-          stroke_width: 2
-          group_by:
-            func: avg
-            duration: 1h
-          show:
-            legend_value: false
+          uid: nb0
+          line:
+            color: '#e6a0c4'
+            width: 2
+            shape: spline
+            smoothing: 0.6
+          extend_to_present: false
+          hovertemplate: '%{y:,.0f}'
+          filters:
+            - fn: |
+                ({ xs, ys }) => {
+                  // Stundenmittel aus dem Verlauf (vorher group_by avg 1h)
+                  const g = new Map();
+                  xs.forEach((x, i) => {
+                    const y = parseFloat(ys[i]);
+                    if (isNaN(y)) return;
+                    const k = Math.floor(+x / 36e5) * 36e5;
+                    const e = g.get(k) || [0, 0];
+                    e[0] += y; e[1]++;
+                    g.set(k, e);
+                  });
+                  const t = [...g.keys()].sort((a, b) => a - b);
+                  return { xs: t.map((k) => new Date(k + 18e5)), ys: t.map((k) => g.get(k)[0] / g.get(k)[1]) };
+                }
+      layout:
+        height: 120
+        dragmode: false
+        separators: ',.'
+        margin:
+          l: 44
+          r: 6
+          t: 6
+          b: 22
+        paper_bgcolor: rgba(0, 0, 0, 0)
+        plot_bgcolor: rgba(0, 0, 0, 0)
+        font:
+          family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif
+          size: 11
+          color: '#8794a5'
+        showlegend: false
+        hovermode: x unified
+        hoverlabel:
+          bgcolor: '#222b3c'
+          bordercolor: rgba(255, 255, 255, 0.06)
+          font:
+            color: '#f2f5f8'
+            size: 12
+        xaxis:
+          fixedrange: true
+          showgrid: false
+          automargin: true
+          tickformat: '%d.%m.'
+          hoverformat: '%d.%m. %H:%M'
+        yaxis:
+          fixedrange: true
+          title:
+            text: ''
+          gridcolor: rgba(255, 255, 255, 0.06)
+          griddash: dot
+          zeroline: false
+          nticks: 3
+          ticksuffix: ' '
+          tickformat: ',.0f'
       card_mod:
         style: |
-          ha-card {
-            background: none !important;
-            border: none !important;
-            box-shadow: none !important;
-            margin: 0 !important;
-            padding: 0 !important;
-          }
-          .apexcharts-line { stroke: var(--nachtblau-rose, #e6a0c4); }
-          .apexcharts-xaxis-label, .apexcharts-yaxis-label { fill: var(--nachtblau-text-sekundaer, #8794a5); }
-          .apexcharts-gridline { stroke: var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)); }
-          .apexcharts-tooltip, .apexcharts-xaxistooltip, .apexcharts-yaxistooltip { background: var(--nachtblau-flaeche-erhoeht, #222b3c) !important; color: var(--nachtblau-text, #f2f5f8) !important; border: 1px solid var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; }
-          .apexcharts-tooltip { box-shadow: 0 8px 20px -10px var(--nachtblau-schatten, rgba(0, 0, 0, 0.7)) !important; }
-          .apexcharts-tooltip-title { background: var(--nachtblau-unterkachel, rgba(255, 255, 255, 0.028)) !important; border-bottom: 1px solid var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; }
-          .apexcharts-xaxistooltip-bottom::before { border-bottom-color: var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; }
-          .apexcharts-xaxistooltip-bottom::after { border-bottom-color: var(--nachtblau-flaeche-erhoeht, #222b3c) !important; }
-          .apexcharts-tooltip-series-group-0 .apexcharts-tooltip-marker { color: var(--nachtblau-rose, #e6a0c4) !important; }
+          ha-card { background: none !important; border: none !important; box-shadow: none !important; margin: 0 !important; padding: 0 !important; }
+          /* Farben je Modus: Plotly zeichnet beim Themewechsel nicht neu.
+             Linien tragen ihre uid als Klasse (trace<uid>), Balken nach Reihenfolge;
+             Legende und Tooltip-Liste nach Reihenfolge. */
+          .tracenb0 .js-line { stroke: var(--nachtblau-rose, #e6a0c4) !important; }
+          .xtick text, .ytick text, .legendtext { fill: var(--nachtblau-text-sekundaer, #8794a5) !important; }
+          .gridlayer path { stroke: var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; }
+          .hoverlayer .legend rect.bg, .hoverlayer .hovertext path { fill: var(--nachtblau-flaeche-erhoeht, #222b3c) !important; stroke: var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; }
+          .hoverlayer text { fill: var(--nachtblau-text, #f2f5f8) !important; }
+          .spikeline { stroke: var(--nachtblau-text-sekundaer, #8794a5) !important; stroke-width: 1px !important; stroke-dasharray: 3px, 3px !important; }
 styles:
   card:
     - padding: 14px 16px 12px

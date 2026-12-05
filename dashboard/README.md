@@ -11,6 +11,7 @@ Alle Karten, Views, Templates, Konfig-Dateien und Entwürfe nach Bereich. Titel,
 | [`nachtblau-theme-konfig.yaml`](allgemein/nachtblau-theme-konfig.yaml) | konfig | Nachtblau-Theme – Farben fuer den hellen und den dunklen Modus | – | – | aktiv |
 | [`navbar-karte.yaml`](allgemein/navbar-karte.yaml) | karte | Navbar – schwebende Navigation unten | button-card, navbar-card | `benutzer_id_1/benutzer_id_2` | aktiv |
 | [`navigation-templates.yaml`](allgemein/navigation-templates.yaml) | templates | Navigation – Decluttering-Templates top_navigation und floating_navbar | button-card, navbar-card | `benutzer_id_1/benutzer_id_2`, `weather.wohnort` | aktiv |
+| [`plotly-tipp.js`](allgemein/plotly-tipp.js) | ressource | Plotly-Tooltip per Tipp – Touch-Hilfe fuer custom:plotly-graph | – | – | aktiv |
 | [`top-navigation-karte.yaml`](allgemein/top-navigation-karte.yaml) | karte | Top-Navigation – Launcher-Raster | button-card | `weather.wohnort` | aktiv |
 | [`welcome-banner-karte.yaml`](allgemein/welcome-banner-karte.yaml) | karte | Begruessungs-Banner mit Wetterszene | button-card | `weather.wohnort` | aktiv |
 | [`banner-hell.html`](allgemein/entwuerfe/banner-hell.html) | entwurf | Begruessungs-Banner im hellen Modus – Entwurf und Kontrastrechnung | – | – | Entwurf zu `welcome-banner-karte.yaml` |
@@ -21,7 +22,7 @@ Alle Karten, Views, Templates, Konfig-Dateien und Entwürfe nach Bereich. Titel,
 
 | Datei | Art | Titel | Karten | Platzhalter | Status |
 |---|---|---|---|---|---|
-| [`energie-monatsbilanz-karte.yaml`](energie/energie-monatsbilanz-karte.yaml) | karte | Monatsbilanz Strom – Netzbezug, Solarertrag, Autarkie je Monat | apexcharts-card, auto-entities, button-card, card-mod | `sensor.pv_anlage_*` | aktiv |
+| [`energie-monatsbilanz-karte.yaml`](energie/energie-monatsbilanz-karte.yaml) | karte | Monatsbilanz Strom – Netzbezug, Solarertrag, Autarkie je Monat | auto-entities, button-card, card-mod, plotly-graph | `sensor.pv_anlage_*` | aktiv |
 | [`energie-prognose-karte.yaml`](energie/energie-prognose-karte.yaml) | karte | Solarprognose | button-card, card-mod | `sensor.pv_anlage_*` | aktiv |
 | [`energie-tagesbilanz-karte.yaml`](energie/energie-tagesbilanz-karte.yaml) | karte | Tagesbilanz – Autarkie jetzt und heute, Herkunft des Stroms | button-card, card-mod | `sensor.pv_anlage_*` | aktiv |
 | [`energie-templates.yaml`](energie/energie-templates.yaml) | templates | Energie – button-card-Templates der Energie-View | – | `sensor.pv_anlage_*` | aktiv |
@@ -106,19 +107,19 @@ Alle Karten, Views, Templates, Konfig-Dateien und Entwürfe nach Bereich. Titel,
 | [`docker-templates.yaml`](netzwerk/docker-templates.yaml) | templates | Docker – button-card-Templates nachtblau_docker_* (Zeilen, Kopf, Kennzahlen) | button-card | – | aktiv |
 | [`docker-uebersicht-karte.yaml`](netzwerk/docker-uebersicht-karte.yaml) | karte | Docker-Übersicht – Kennzahlen und "Braucht Aufmerksamkeit" | auto-entities, button-card, card-mod | – | aktiv |
 | [`docker-updates-karte.yaml`](netzwerk/docker-updates-karte.yaml) | karte | Docker-Updates – Image-Updates der Container und von Arcane | auto-entities, bubble-card, button-card, card-mod | – | aktiv |
-| [`docker-verlauf-karte.yaml`](netzwerk/docker-verlauf-karte.yaml) | karte | Docker-Verlauf – Container und Image-Speicher ueber 7 Tage | apexcharts-card, button-card, card-mod | – | aktiv |
+| [`docker-verlauf-karte.yaml`](netzwerk/docker-verlauf-karte.yaml) | karte | Docker-Verlauf – Container und Image-Speicher ueber 7 Tage | button-card, card-mod, plotly-graph | – | aktiv |
 | [`docker-view.yaml`](netzwerk/docker-view.yaml) | view | Docker – komplette Ansicht | decluttering-card | `benutzer_id_1/benutzer_id_2` | aktiv |
 | [`homematic-view.yaml`](netzwerk/homematic-view.yaml) | view | Homematic IP – komplette Ansicht | button-card, card-mod, decluttering-card | `*_seriennr`, `kind_1/kind_2`, `benutzer_id_1/benutzer_id_2` | aktiv |
 | [`netzwerk-view.yaml`](netzwerk/netzwerk-view.yaml) | view | Netzwerk – komplette Ansicht | decluttering-card | `benutzer_id_1/benutzer_id_2` | aktiv |
 | [`system-karte.yaml`](netzwerk/system-karte.yaml) | karte | System – Home Assistant und Proxmox-VM | button-card, card-mod, uptime-card | – | aktiv |
 | [`unifi-kabel-clients-konfig.yaml`](netzwerk/unifi-kabel-clients-konfig.yaml) | konfig | UniFi-Kabel-Clients – Switch und Port je Kabel-Client | – | – | aktiv |
-| [`unifi-leitungen-karte.yaml`](netzwerk/unifi-leitungen-karte.yaml) | karte | Leitungen & Durchsatz | apexcharts-card, button-card, card-mod | – | aktiv |
+| [`unifi-leitungen-karte.yaml`](netzwerk/unifi-leitungen-karte.yaml) | karte | Leitungen & Durchsatz | button-card, card-mod, plotly-graph | – | aktiv |
 | [`unifi-netzplan-card.js`](netzwerk/unifi-netzplan-card.js) | ressource | UniFi-Netzplan – custom:unifi-netzplan-card | – | – | aktiv |
 | [`unifi-netzplan-karte.yaml`](netzwerk/unifi-netzplan-karte.yaml) | karte | UniFi-Netzplan – Karte | unifi-netzplan-card | – | aktiv |
 | [`unifi-netzwerk-status-karte.yaml`](netzwerk/unifi-netzwerk-status-karte.yaml) | karte | Netzwerk-Status – Kopf der Netzwerk-View | button-card | – | aktiv |
 | [`unifi-udm-system-karte-v2.yaml`](netzwerk/unifi-udm-system-karte-v2.yaml) | karte | UDM SE System v2 – CPU, RAM, Temperatur, PoE | button-card, card-mod | – | aktiv |
 | [`unifi-unas-pro-karte.yaml`](netzwerk/unifi-unas-pro-karte.yaml) | karte | UNAS Pro – Speicher, CPU, RAM, Schaechte | button-card, card-mod | – | aktiv |
-| [`unifi-verlauf-karte.yaml`](netzwerk/unifi-verlauf-karte.yaml) | karte | Netzwerk-Verlauf – aufklappbar | apexcharts-card, button-card, card-mod, expander-card, uptime-card | – | aktiv |
+| [`unifi-verlauf-karte.yaml`](netzwerk/unifi-verlauf-karte.yaml) | karte | Netzwerk-Verlauf – aufklappbar | button-card, card-mod, expander-card, plotly-graph, uptime-card | – | aktiv |
 | [`wlan-karte-v2.yaml`](netzwerk/wlan-karte-v2.yaml) | karte | WLAN – Netzliste mit QR-Pop-ups | bubble-card, button-card, card-mod | `wlan_heim/wlan_gast` | aktiv |
 | [`docker-host-karte.yaml`](netzwerk/archiv/docker-host-karte.yaml) | karte | Docker-Host – Status, CPU, RAM, Disk und Versionen | button-card, card-mod | – | archiv, ersetzt durch `docker-hosts-karte.yaml` |
 | [`homematic-karte.yaml`](netzwerk/archiv/homematic-karte.yaml) | karte | Homematic IP / OpenCCU | button-card, card-mod, homematicip-system-health-card | `*_seriennr` | archiv, ersetzt durch `homematic-view.yaml` |
@@ -129,7 +130,7 @@ Alle Karten, Views, Templates, Konfig-Dateien und Entwürfe nach Bereich. Titel,
 
 | Datei | Art | Titel | Karten | Platzhalter | Status |
 |---|---|---|---|---|---|
-| [`nas-view.yaml`](technik/nas-view.yaml) | view | NAS – UniFi UNAS Pro: Geraet, Speicher-Pool, Platten, Verlauf | apexcharts-card, button-card, card-mod, decluttering-card | `benutzer_id_1/benutzer_id_2` | aktiv |
+| [`nas-view.yaml`](technik/nas-view.yaml) | view | NAS – UniFi UNAS Pro: Geraet, Speicher-Pool, Platten, Verlauf | button-card, card-mod, decluttering-card, plotly-graph | `benutzer_id_1/benutzer_id_2` | aktiv |
 | [`pbs-view.yaml`](technik/pbs-view.yaml) | view | PBS – Proxmox Backup Server: Server, Datastore, Wartung, Backups | button-card, card-mod, decluttering-card | `benutzer_id_1/benutzer_id_2` | aktiv |
 | [`pve-templates.yaml`](technik/pve-templates.yaml) | templates | PVE – Templates fuer das VM-Popup (Details und Aktionen je VM) | bubble-card, button-card | – | aktiv |
 | [`pve-view.yaml`](technik/pve-view.yaml) | view | PVE – Proxmox VE: Knoten, virtuelle Maschinen, Speicher, Platten | button-card, decluttering-card | `benutzer_id_1/benutzer_id_2` | aktiv |
@@ -146,7 +147,7 @@ Alle Karten, Views, Templates, Konfig-Dateien und Entwürfe nach Bereich. Titel,
 | [`fahrzeiten-karte.yaml`](fahrzeuge/fahrzeiten-karte.yaml) | karte | Fahrzeiten – Waze-Fahrzeit je angemeldeter Person, Route im Popup | button-card | `person.bewohner`, `DEIN_EMBED_KEY` | aktiv |
 | [`fahrzeiten-templates.yaml`](fahrzeuge/fahrzeiten-templates.yaml) | templates | Fahrzeiten – Waze-Fahrzeit je angemeldeter Person, Routen-Popup | button-card | `DEIN_EMBED_KEY` | aktiv |
 | [`tanken-karte.yaml`](fahrzeuge/tanken-karte.yaml) | karte | Tanken – guenstigster Diesel in der Naehe | button-card | – | aktiv |
-| [`tanken-templates.yaml`](fahrzeuge/tanken-templates.yaml) | templates | Tanken – Spritpreise aus Tankerkoenig, Bibliothek und Popup | apexcharts-card, button-card, card-mod | `tankstelle_<n>` | aktiv |
+| [`tanken-templates.yaml`](fahrzeuge/tanken-templates.yaml) | templates | Tanken – Spritpreise aus Tankerkoenig, Bibliothek und Popup | button-card, card-mod, plotly-graph | `tankstelle_<n>` | aktiv |
 | [`autos-animation.html`](fahrzeuge/entwuerfe/autos-animation.html) | entwurf | Auto-View: Animationen – Entwurf und Datenlage | – | `kennzeichen`, `fin_*` | Entwurf zu `autos-karte-v4.yaml`, `autos-templates.yaml` |
 | [`autos-karten-v2.html`](fahrzeuge/entwuerfe/autos-karten-v2.html) | entwurf | Auto-Karten v2 – Entwurf | – | `kennzeichen`, `fin_*` | Entwurf zu `autos-karte-v2.yaml` |
 | [`autos-karte-v2.yaml`](fahrzeuge/archiv/autos-karte-v2.yaml) | karte | Autos v2 – Volkswagen Connect (volkswagencarnet) | button-card, card-mod | `kennzeichen`, `fin_*` | archiv, ersetzt durch `autos-karte-v3.yaml` |
@@ -158,7 +159,7 @@ Alle Karten, Views, Templates, Konfig-Dateien und Entwürfe nach Bereich. Titel,
 | Datei | Art | Titel | Karten | Platzhalter | Status |
 |---|---|---|---|---|---|
 | [`garten-karte.yaml`](garten/garten-karte.yaml) | karte | Garten – Pool, Bewaesserung, Maehroboter | button-card, card-mod | `notify.mobile_app_iphone`, `*_mac` | aktiv |
-| [`pflanzen-templates.yaml`](garten/pflanzen-templates.yaml) | templates | Pflanzen – Decluttering-Template nachtblau_pflanze | apexcharts-card, button-card, card-mod | – | aktiv |
+| [`pflanzen-templates.yaml`](garten/pflanzen-templates.yaml) | templates | Pflanzen – Decluttering-Template nachtblau_pflanze | button-card, card-mod, plotly-graph | – | aktiv |
 | [`pflanzen-view.yaml`](garten/pflanzen-view.yaml) | view | Pflanzen – komplette Ansicht | button-card, decluttering-card | `ieee_adresse` | aktiv |
 | [`pflanzen-flower-karte.yaml`](garten/archiv/pflanzen-flower-karte.yaml) | karte | Pflanzen mit flower-card | card-mod, flower-card | `ieee_adresse` | archiv, ersetzt durch `pflanzen-view.yaml` |
 | [`pflanzen-status-karte.yaml`](garten/archiv/pflanzen-status-karte.yaml) | karte | Pflanzen-Status – Ampel-Liste | button-card, card-mod | – | archiv, ersetzt durch `pflanzen-view.yaml` |
@@ -168,9 +169,9 @@ Alle Karten, Views, Templates, Konfig-Dateien und Entwürfe nach Bereich. Titel,
 | Datei | Art | Titel | Karten | Platzhalter | Status |
 |---|---|---|---|---|---|
 | [`bewegungsspur-konfig.yaml`](personen/bewegungsspur-konfig.yaml) | konfig | Bewegungsspur – Valhalla-Abruf fuer das Einrasten auf Strassen | – | – | aktiv |
-| [`gesundheit-android-view.yaml`](personen/gesundheit-android-view.yaml) | view | Gesundheit (Android) – Ansicht fuer die zweite Person | apexcharts-card, button-card, card-mod, decluttering-card | `sensor.iphone_*`, `input_*.iphone_*`, `benutzer_id_1/benutzer_id_2` | aktiv |
+| [`gesundheit-android-view.yaml`](personen/gesundheit-android-view.yaml) | view | Gesundheit (Android) – Ansicht fuer die zweite Person | button-card, card-mod, decluttering-card, plotly-graph | `sensor.iphone_*`, `input_*.iphone_*`, `benutzer_id_1/benutzer_id_2` | aktiv |
 | [`gesundheit-meldungen-konfig.yaml`](personen/gesundheit-meldungen-konfig.yaml) | konfig | Gesundheit – Morgen-Briefing, Frueherkennung, Bewegung, Wochenbericht, Schalter | – | `sensor.iphone_*`, `notify.mobile_app_iphone` | aktiv |
-| [`gesundheit-view.yaml`](personen/gesundheit-view.yaml) | view | Gesundheit – komplette Ansicht | apexcharts-card, button-card, card-mod, decluttering-card, ha-training-card | `sensor.iphone_*`, `notify.mobile_app_iphone`, `benutzer_id_1/benutzer_id_2` | aktiv |
+| [`gesundheit-view.yaml`](personen/gesundheit-view.yaml) | view | Gesundheit – komplette Ansicht | button-card, card-mod, decluttering-card, ha-training-card, plotly-graph | `sensor.iphone_*`, `notify.mobile_app_iphone`, `benutzer_id_1/benutzer_id_2` | aktiv |
 | [`owlet-smart-sock-karte.yaml`](personen/owlet-smart-sock-karte.yaml) | karte | Owlet Smart Sock – Referenz des Nachtblau-Stils | button-card, card-mod | `*_seriennr` | aktiv |
 | [`person-presence-karte.yaml`](personen/person-presence-karte.yaml) | karte | Personen-Praesenz | button-card | `person.bewohner`, `sensor.iphone_*`, `input_*.iphone_*`, `sensor.places_bewohner` | aktiv |
 | [`schlaf-android-konfig.yaml`](personen/schlaf-android-konfig.yaml) | konfig | Schlaf (Android) – Eintraege einer Nacht zusammenfuehren | – | `sensor.iphone_*`, `input_*.iphone_*` | aktiv |
@@ -180,7 +181,7 @@ Alle Karten, Views, Templates, Konfig-Dateien und Entwürfe nach Bereich. Titel,
 | Datei | Art | Titel | Karten | Platzhalter | Status |
 |---|---|---|---|---|---|
 | [`flugradar-templates.yaml`](flugradar/flugradar-templates.yaml) | templates | Flugradar – button-card-Templates | – | – | aktiv |
-| [`flugradar-view.yaml`](flugradar/flugradar-view.yaml) | view | Fluege – komplette Ansicht | apexcharts-card, bubble-card, button-card, card-mod, decluttering-card | `notify.mobile_app_iphone`, `<breite>/<laenge>` | aktiv |
+| [`flugradar-view.yaml`](flugradar/flugradar-view.yaml) | view | Fluege – komplette Ansicht | bubble-card, button-card, card-mod, decluttering-card, plotly-graph | `notify.mobile_app_iphone`, `<breite>/<laenge>` | aktiv |
 
 ## fussball
 
@@ -228,7 +229,7 @@ Alle Karten, Views, Templates, Konfig-Dateien und Entwürfe nach Bereich. Titel,
 | [`wow-raid-karte.yaml`](sonstiges/wow-raid-karte.yaml) | karte | WoW – Raid-Fortschritt | button-card | `wow_charakter` | aktiv |
 | [`wow-ruf-karte.yaml`](sonstiges/wow-ruf-karte.yaml) | karte | WoW – Ruf und Ruhmstufen | button-card | `wow_charakter` | aktiv |
 | [`wow-sammlung-karte.yaml`](sonstiges/wow-sammlung-karte.yaml) | karte | WoW – Sammlungen und Erfolge | button-card | `wow_charakter` | aktiv |
-| [`wow-spielwelt-karte.yaml`](sonstiges/wow-spielwelt-karte.yaml) | karte | WoW – Spielwelt und Woche | button-card, apexcharts-card, card-mod | – | aktiv |
+| [`wow-spielwelt-karte.yaml`](sonstiges/wow-spielwelt-karte.yaml) | karte | WoW – Spielwelt und Woche | button-card, card-mod, plotly-graph | – | aktiv |
 | [`wow-templates.yaml`](sonstiges/wow-templates.yaml) | templates | WoW – Bibliothek, Ausruestungsplatz und Item-Tooltip | button-card | – | aktiv |
 | [`wow-werte-karte.yaml`](sonstiges/wow-werte-karte.yaml) | karte | WoW – Charakterwerte und Ausruestungs-Check | button-card | `wow_charakter` | aktiv |
 | [`claude-nutzung.html`](sonstiges/entwuerfe/claude-nutzung.html) | entwurf | Claude – Nutzungslimits, Entwurf hell und dunkel | – | `sensor.claude_usage_konto_*` | Entwurf zu `claude-nutzung-karte.yaml` |

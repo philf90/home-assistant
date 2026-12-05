@@ -137,17 +137,30 @@ beim Namen: In der Temperaturliste blieben aus 62 px Platz 20 px.
 
 ### Bekannte Fallen
 
-- apexcharts-card: kein `labels.formatter` auf der Zeitachse. ApexCharts
-  erzeugt damit nur noch wenige Teilstriche (Monatsbilanz: „D J D“ statt zwölf
-  Monaten). Kleinere Beschriftung per card_mod:
-  `@media (max-width: 380px) { .apexcharts-xaxis-label { font-size: 10px !important; } }`.
+- plotly-graph: `layout.dragmode: false`, `config.scrollZoom: false` und
+  `config.displayModeBar: false`. Die Vorgaben der Karte (`pan`, Zoom per
+  Wischen, Werkzeugleiste) fangen auf dem Handy das Scrollen ab bzw. legen
+  sich über das Diagramm.
+- plotly-graph: Mit `dragmode: false` schließt Plotly den Tooltip auf dem
+  Handy direkt nach dem Tipp wieder (die Maus-Ersatzereignisse des Browsers
+  enden mit einem `mouseout` von der Plotfläche). Die Ressource
+  `dashboard/allgemein/plotly-tipp.js` unterdrückt sie bei einem Tipp, Wischen
+  und Scrollen bleiben unberührt. Nicht `dragmode: pan` als Abhilfe nehmen:
+  Dann scrollt ein Wischen über das Diagramm die Seite nicht mehr (gemessen
+  0 px statt 106 px).
+- plotly-graph: Die oberste Achsenbeschriftung blendet Plotly aus, wenn sie
+  über den Rand ragt (bei `margin.t: 6` etwa „12“ auf der festen 0–12-Achse);
+  bei fester Achse `margin.t` mindestens 10.
+- plotly-graph: Legende mit vier Einträgen bei 360 px in einer Zeile:
+  `legend.entrywidthmode: fraction`, `entrywidth: 0.25`. Monatsnamen
+  waagrecht in 10 px (`tickangle: 0`, `tickfont.size: 10`).
 - Unten fest stehende Leisten: auf Android um den Sicherheitsabstand anheben,
   auf dem iPhone bündig lassen:
   `@supports not (-webkit-touch-callout: none) { … bottom: var(--safe-area-inset-bottom, 0px) !important; }`.
 
 **Geprüft** werden in der CI (`ci/check_mobil.py`): Icons ohne
 `--ha-icon-display: block` (für Karten von vor der Regel gilt der Bestand im
-Skript, er darf nur sinken), `labels.formatter` auf der Zeitachse und Container
+Skript, er darf nur sinken), plotly-graph ohne die drei Touch-Angaben und Container
 Queries ohne Breitenkommentar. Ob ein Text umbrechen sollte, wo eine Schwelle
 liegt und wie die Karte aussieht, prüft nur der Blick auf beide Breiten.
 
@@ -433,7 +446,7 @@ und die Lichter-View („Licht & Fenster“) mit `fenster-karte.yaml`,
 (`energie-templates.yaml`), `energie-verbraucher-karte.yaml`,
 `energie-zaehler-karte.yaml`, `energie-solarbank-pv-karte.yaml` und
 `energie-monatsbilanz-karte.yaml` (Diagrammfarben per card-mod-CSS, weil
-apexcharts-card bei einem Themewechsel nicht neu zeichnet; siehe deren
+Plotly bei einem Themewechsel nicht neu zeichnet; siehe deren
 Kopfkommentar) und `energie-flow-karte.yaml` (SVG-Farben als `style`, nicht
 als Attribut). Damit ist die Energie-View vollständig umgestellt. Von der
 Heizung-View sind `heizung-templates.yaml` (Regler und Animation),
@@ -505,14 +518,22 @@ in beiden Modi dunkel.
   Schwarz für Abdunklung und Schatten) bleiben als Hex-Wert stehen.
 - `color-mix` braucht einen aktuellen Browser (Chrome/WebView 111,
   Safari 16.2, Firefox 113).
-- **Diagramme (apexcharts-card):** Farben unter `series` und `apex_config`
-  bleiben die dunklen; card-mod-CSS färbt nach Modus, weil das Diagramm bei
-  einem Themewechsel nicht neu zeichnet. Das gilt auch für die Tooltips:
-  Haupt- und Achsen-Tooltip stehen wie Popups auf `nachtblau-flaeche-erhoeht`
-  mit `nachtblau-text` und Rand `nachtblau-unterkachel-rand` (hell Weiß mit
-  `#171d29`, dunkel `#222b3c` statt des ApexCharts-Dunkels), der Punkt je
-  Serie (`.apexcharts-tooltip-series-group-N`) in der Variable der
-  Serienfarbe.
+- **Diagramme (plotly-graph):** Farben unter `entities` und `layout`
+  bleiben die dunklen; card-mod-CSS mit `!important` färbt nach Modus, weil
+  Plotly bei einem Themewechsel nicht neu zeichnet. Linien tragen ihre `uid`
+  als Klasse (`.tracenb0 .js-line`, Punkte `.point`, Fläche `.js-fill`);
+  Säulen haben keine und stehen nach Reihenfolge
+  (`.barlayer .trace:nth-child(N) path`), ebenso Legende und Tooltip-Liste
+  (`.legend .traces:nth-child(N)`). Einen Flächenverlauf (`fillgradient`)
+  färbt `linearGradient[id$="scatterfill-<uid>"] stop`, die Deckkraft der
+  Stopps bleibt. Der Tooltip steht wie Popups auf `nachtblau-flaeche-erhoeht`
+  mit `nachtblau-text` und Rand `nachtblau-unterkachel-rand`, die Linie unter
+  dem Finger (`.spikeline`) dünn gestrichelt in `nachtblau-text-sekundaer`.
+  Zahlen mit Dezimalkomma: `layout.separators: ',.'` (das deutsche
+  Sprachpaket von Plotly setzt keine Trennzeichen). Gestapelte Säulen:
+  `legend.traceorder: normal`, sonst dreht Plotly die Legende um und die
+  CSS-Zuordnung nach Reihenfolge stimmt nicht mehr. Ohne `line.shape` zeichnet
+  die Karte Stufen (`hv`); gleitende Linien brauchen `shape: spline`.
 
 ### Grundprinzip
 

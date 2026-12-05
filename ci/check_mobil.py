@@ -12,10 +12,12 @@ erkennen laesst:
    Template sie setzt oder show_icon false ist. Fuer den Bestand von vor der
    Regel gilt BESTAND: je Datei darf die Zahl der Stellen nicht steigen, und
    sinkt sie, wird BESTAND im selben Commit gesenkt.
-2. Kein labels.formatter auf der Zeitachse von apexcharts-card: ApexCharts
-   erzeugt damit nur noch wenige Teilstriche (Monatsbilanz zeigte "D J D"
-   statt zwoelf Monaten, PR #268). Kleinere Beschriftung per card_mod und
-   font-size.
+2. plotly-graph faengt keine Wischgesten ab: layout.dragmode false und
+   config.scrollZoom false, sonst verschiebt oder zoomt ein Wischen ueber das
+   Diagramm die Achse, statt die Seite zu scrollen (Vorgabe der Karte:
+   dragmode "pan", scrollZoom true; plotly-graph 4.0.2). Dazu
+   config.displayModeBar false: die Werkzeugleiste legt sich bei 360 px ueber
+   das Diagramm. (Vorher Regel fuer apexcharts-card, PR #268.)
 3. Jede Container Query mit Pixel-Schwelle hat direkt davor einen Kommentar
    mit den gemessenen Breiten beider Geraete (mindestens zwei px-Werte). Eine
    Schwelle ohne Messung traf in PR #266 auch das iPhone (Chips 154 px breit,
@@ -181,18 +183,25 @@ def icon_stellen(daten: object, vorlagen: dict[str, dict]) -> list[tuple[int, st
     return stellen
 
 
-def formatter_stellen(daten: object) -> list[int]:
-    """Regel 2: Zeilen von apexcharts-card mit xaxis.labels.formatter."""
-    zeilen = []
+PLOTLY_PFLICHT = (
+    ("layout", "dragmode", False),
+    ("config", "scrollZoom", False),
+    ("config", "displayModeBar", False),
+)
+
+
+def plotly_stellen(daten: object) -> list[tuple[int, str]]:
+    """Regel 2: (zeile, fehlende Angabe) je plotly-graph ohne Touch-Sperre."""
+    stellen = []
     for k in knoten(daten):
-        if k.get("type") != "custom:apexcharts-card":
+        if k.get("type") != "custom:plotly-graph":
             continue
-        apex = k.get("apex_config")
-        xaxis = apex.get("xaxis") if isinstance(apex, dict) else None
-        labels = xaxis.get("labels") if isinstance(xaxis, dict) else None
-        if isinstance(labels, dict) and "formatter" in labels:
-            zeilen.append(getattr(labels, "zeile", getattr(k, "zeile", 0)))
-    return zeilen
+        for gruppe, schluessel, wert in PLOTLY_PFLICHT:
+            g = k.get(gruppe)
+            if not (isinstance(g, dict) and g.get(schluessel) is wert):
+                fehlt = f"{gruppe}.{schluessel}: {str(wert).lower()}"
+                stellen.append((getattr(k, "zeile", 0), fehlt))
+    return stellen
 
 
 def container_stellen(text: str) -> list[int]:
@@ -244,11 +253,10 @@ def main(argv: list[str]) -> int:
                 f"BESTAND in ci/check_mobil.py auf {len(stellen)} senken"
             )
 
-        for zeile in formatter_stellen(daten):
+        for zeile, fehlt in plotly_stellen(daten):
             fehler.append(
-                f"{name}:{zeile}: apexcharts-card mit xaxis.labels.formatter -- auf der "
-                "Zeitachse erzeugt ApexCharts damit nur noch wenige Teilstriche; "
-                "Groesse per card_mod/font-size"
+                f"{name}:{zeile}: plotly-graph ohne {fehlt} -- sonst faengt das Diagramm "
+                "Wischgesten ab (Seite scrollt nicht) bzw. die Werkzeugleiste verdeckt es"
             )
 
         for zeile in container_stellen(text):

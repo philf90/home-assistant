@@ -4,7 +4,7 @@
 # Art:           karte
 # Bereich:       netzwerk
 # Status:        aktiv
-# Karten:        apexcharts-card, button-card, card-mod
+# Karten:        button-card, card-mod, plotly-graph
 # Templates:     nachtblau_docker_kopf (docker-templates.yaml)
 # Einfuegen:     Karte hinzufuegen -> Manuell
 # Platzhalter:   keine
@@ -29,10 +29,12 @@
 # von etwa 0,1. Ein Container, der wirklich ungesund ist, steht dort als 1.
 #
 # Farben je Modus ueber card_mod wie in unifi-verlauf-karte.yaml:
-# apexcharts-card zeichnet beim Wechsel zwischen hell und dunkel nicht neu,
-# die color-Werte in series gelten deshalb nur als Vorgabe.
+# plotly-graph zeichnet beim Wechsel zwischen hell und dunkel nicht neu,
+# die color-Werte unter entities gelten deshalb nur als Vorgabe (dunkel).
+# Die Linien tragen ihre uid als Klasse (.tracenb0, .tracenb1).
+# "Container" als Stufenlinie (line.shape hv): Zaehler springen.
 #
-# Voraussetzung: custom:button-card + custom:apexcharts-card + card-mod
+# Voraussetzung: custom:button-card + custom:plotly-graph + card-mod
 #                (HACS), Integration Arcane (HACS) ab 0.7.0 mit Option
 #                "Freigebbarer Speicher", Templates aus
 #                docker-templates.yaml.
@@ -54,133 +56,88 @@ cards:
     name: Verlauf
     label: 7 Tage · Langzeitstatistik
 
-  - type: custom:apexcharts-card
-    graph_span: 7d
-    header:
-      show: true
-      title: Container
-      show_states: false
-    apex_config:
-      chart:
-        background: transparent
-        fontFamily: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif
-        foreColor: '#8794a5'
-        height: 160
-        toolbar:
-          show: false
-      dataLabels:
-        enabled: false
-      grid:
-        borderColor: rgba(255,255,255,0.06)
-        strokeDashArray: 3
-      legend:
-        show: true
-        fontSize: 11px
-        labels:
-          colors: '#8794a5'
-        markers:
-          size: 5
-          strokeWidth: 0
-      stroke:
-        curve: stepline
-        width: 2
-      tooltip:
-        theme: dark
-        x:
-          format: dd.MM. HH:mm
-      xaxis:
-        labels:
-          format: dd.MM.
-    card_mod:
-      style: |
-        ha-card {
-          background: var(--nachtblau-unterkachel, rgba(255, 255, 255, 0.028)) !important;
-          border: 1px solid var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important;
-          border-radius: 16px !important;
-          box-shadow: none !important;
-        }
-        /* apexcharts-card 2.2.3 hat kein .card-header: Kopf ist #header, Titel #header__title */
-        #header { padding: 10px 12px 0 !important; }
-        #header__title { font-size: 13px !important; color: var(--nachtblau-label, #b4c0cf) !important; }
-        /* ApexCharts 5.3.3: Legendentext liegt sonst ueber dem Farbpunkt */
-        .apexcharts-legend-text { margin-left: 0 !important; padding-left: 6px !important; }
-        /* Farben je Modus (apexcharts-card zeichnet beim Wechsel nicht neu):
-           Serien nach Index, Legende nach rel = Index + 1 */
-        .apexcharts-series[data\:realIndex="0"], .apexcharts-legend-series[rel="1"] { --nw-c: var(--nachtblau-gruen, #a6d49e); }
-        .apexcharts-series[data\:realIndex="1"], .apexcharts-legend-series[rel="2"] { --nw-c: var(--nachtblau-rot, #f0736a); }
-        .apexcharts-line { stroke: var(--nw-c); }
-        .apexcharts-marker { fill: var(--nw-c); }
-        .apexcharts-xaxis-label, .apexcharts-yaxis-label { fill: var(--nachtblau-text-sekundaer, #8794a5); }
-        .apexcharts-legend-text { color: var(--nachtblau-text-sekundaer, #8794a5) !important; }
-        .apexcharts-gridline { stroke: var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)); }
-        /* Tooltips folgen dem Modus wie Popups (erhoehte Flaeche); ApexCharts faerbt sie sonst fest dunkel (tooltip.theme) */
-        .apexcharts-tooltip, .apexcharts-xaxistooltip, .apexcharts-yaxistooltip { background: var(--nachtblau-flaeche-erhoeht, #222b3c) !important; color: var(--nachtblau-text, #f2f5f8) !important; border: 1px solid var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; }
-        .apexcharts-tooltip { box-shadow: 0 8px 20px -10px var(--nachtblau-schatten, rgba(0, 0, 0, 0.7)) !important; }
-        .apexcharts-tooltip-title { background: var(--nachtblau-unterkachel, rgba(255, 255, 255, 0.028)) !important; border-bottom: 1px solid var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; }
-        .apexcharts-xaxistooltip-bottom::before { border-bottom-color: var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; }
-        .apexcharts-xaxistooltip-bottom::after { border-bottom-color: var(--nachtblau-flaeche-erhoeht, #222b3c) !important; }
-        .apexcharts-xaxistooltip-top::before { border-top-color: var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; }
-        .apexcharts-xaxistooltip-top::after { border-top-color: var(--nachtblau-flaeche-erhoeht, #222b3c) !important; }
-        /* Punkt im Tooltip: Serienfarbe des Modus statt der dunklen aus series */
-        .apexcharts-tooltip-series-group-0 .apexcharts-tooltip-marker { color: var(--nachtblau-gruen, #a6d49e) !important; }
-        .apexcharts-tooltip-series-group-1 .apexcharts-tooltip-marker { color: var(--nachtblau-rot, #f0736a) !important; }
-    yaxis:
-      - min: 0
-        decimals: 0
-        apex_config:
-          forceNiceScale: true
-          tickAmount: 4
-    series:
+  - type: custom:plotly-graph
+    title: Container
+    hours_to_show: 7d
+    refresh_interval: auto
+    ha_theme: false
+    extended_touch_support: false
+    config:
+      displayModeBar: false
+      scrollZoom: false
+      doubleClick: false
+    defaults:
+      entity:
+        yaxis: y
+        unit_of_measurement: ''
+    entities:
       - entity: sensor.local_docker_laufende_container
         name: laufend
-        color: '#a6d49e'
-        statistics:
-          type: mean
-          period: 5minute
+        uid: nb0
+        line:
+          color: '#a6d49e'
+          width: 2
+          shape: hv
+        statistic: mean
+        period: 5minute
+        hovertemplate: '%{y:.0f}'
       - entity: sensor.local_docker_ungesunde_container
         name: ungesund
-        color: '#f0736a'
-        statistics:
-          type: mean
-          period: 5minute
-
-  - type: custom:apexcharts-card
-    graph_span: 7d
-    header:
-      show: true
-      title: Image-Speicher
-      show_states: false
-    apex_config:
-      chart:
-        background: transparent
-        fontFamily: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif
-        foreColor: '#8794a5'
-        height: 130
-        toolbar:
-          show: false
-      dataLabels:
-        enabled: false
-      grid:
-        borderColor: rgba(255,255,255,0.06)
-        strokeDashArray: 3
+        uid: nb1
+        line:
+          color: '#f0736a'
+          width: 2
+          shape: hv
+        statistic: mean
+        period: 5minute
+        hovertemplate: '%{y:.0f}'
+    layout:
+      height: 180
+      dragmode: false
+      separators: ',.'
+      margin:
+        l: 26
+        r: 6
+        t: 6
+        b: 22
+      paper_bgcolor: rgba(0, 0, 0, 0)
+      plot_bgcolor: rgba(0, 0, 0, 0)
+      font:
+        family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif
+        size: 11
+        color: '#8794a5'
+      showlegend: true
+      hovermode: x unified
+      hoverlabel:
+        bgcolor: '#222b3c'
+        bordercolor: rgba(255, 255, 255, 0.06)
+        font:
+          color: '#f2f5f8'
+          size: 12
       legend:
-        show: true
-        fontSize: 11px
-        labels:
-          colors: '#8794a5'
-        markers:
-          size: 5
-          strokeWidth: 0
-      stroke:
-        curve: smooth
-        width: 2
-      tooltip:
-        theme: dark
-        x:
-          format: dd.MM. HH:mm
+        orientation: h
+        x: 0.5
+        xanchor: center
+        y: -0.14
+        yanchor: top
+        font:
+          size: 11
       xaxis:
-        labels:
-          format: dd.MM.
+        fixedrange: true
+        showgrid: false
+        automargin: true
+        tickformat: '%d.%m.'
+        hoverformat: '%d.%m. %H:%M'
+      yaxis:
+        fixedrange: true
+        title:
+          text: ''
+        gridcolor: rgba(255, 255, 255, 0.06)
+        griddash: dot
+        zeroline: false
+        nticks: 5
+        ticksuffix: ' '
+        rangemode: tozero
     card_mod:
       style: |
         ha-card {
@@ -188,50 +145,121 @@ cards:
           border: 1px solid var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important;
           border-radius: 16px !important;
           box-shadow: none !important;
+          padding: 0 4px 2px !important;
         }
-        /* apexcharts-card 2.2.3 hat kein .card-header: Kopf ist #header, Titel #header__title */
-        #header { padding: 10px 12px 0 !important; }
-        #header__title { font-size: 13px !important; color: var(--nachtblau-label, #b4c0cf) !important; }
-        /* ApexCharts 5.3.3: Legendentext liegt sonst ueber dem Farbpunkt */
-        .apexcharts-legend-text { margin-left: 0 !important; padding-left: 6px !important; }
-        /* Farben je Modus (apexcharts-card zeichnet beim Wechsel nicht neu):
-           Serien nach Index, Legende nach rel = Index + 1 */
-        .apexcharts-series[data\:realIndex="0"], .apexcharts-legend-series[rel="1"] { --nw-c: var(--nachtblau-blau, #7fb3d5); }
-        .apexcharts-series[data\:realIndex="1"], .apexcharts-legend-series[rel="2"] { --nw-c: var(--nachtblau-amber, #e6b566); }
-        .apexcharts-line { stroke: var(--nw-c); }
-        .apexcharts-marker { fill: var(--nw-c); }
-        .apexcharts-xaxis-label, .apexcharts-yaxis-label { fill: var(--nachtblau-text-sekundaer, #8794a5); }
-        .apexcharts-legend-text { color: var(--nachtblau-text-sekundaer, #8794a5) !important; }
-        .apexcharts-gridline { stroke: var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)); }
-        /* Tooltips folgen dem Modus wie Popups (erhoehte Flaeche); ApexCharts faerbt sie sonst fest dunkel (tooltip.theme) */
-        .apexcharts-tooltip, .apexcharts-xaxistooltip, .apexcharts-yaxistooltip { background: var(--nachtblau-flaeche-erhoeht, #222b3c) !important; color: var(--nachtblau-text, #f2f5f8) !important; border: 1px solid var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; }
-        .apexcharts-tooltip { box-shadow: 0 8px 20px -10px var(--nachtblau-schatten, rgba(0, 0, 0, 0.7)) !important; }
-        .apexcharts-tooltip-title { background: var(--nachtblau-unterkachel, rgba(255, 255, 255, 0.028)) !important; border-bottom: 1px solid var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; }
-        .apexcharts-xaxistooltip-bottom::before { border-bottom-color: var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; }
-        .apexcharts-xaxistooltip-bottom::after { border-bottom-color: var(--nachtblau-flaeche-erhoeht, #222b3c) !important; }
-        .apexcharts-xaxistooltip-top::before { border-top-color: var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; }
-        .apexcharts-xaxistooltip-top::after { border-top-color: var(--nachtblau-flaeche-erhoeht, #222b3c) !important; }
-        /* Punkt im Tooltip: Serienfarbe des Modus statt der dunklen aus series */
-        .apexcharts-tooltip-series-group-0 .apexcharts-tooltip-marker { color: var(--nachtblau-blau, #7fb3d5) !important; }
-        .apexcharts-tooltip-series-group-1 .apexcharts-tooltip-marker { color: var(--nachtblau-amber, #e6b566) !important; }
-    yaxis:
-      - decimals: 1
-        apex_config:
-          forceNiceScale: true
-          tickAmount: 3
-    series:
+        #title { padding: 10px 8px 0 !important; font-size: 13px !important; font-weight: 400 !important; text-align: left !important; color: var(--nachtblau-label, #b4c0cf) !important; background: none !important; }
+        /* Farben je Modus: Plotly zeichnet beim Themewechsel nicht neu.
+           Linien tragen ihre uid als Klasse (trace<uid>), Balken nach Reihenfolge;
+           Legende und Tooltip-Liste nach Reihenfolge. */
+        .tracenb0 .js-line, .legend .traces:nth-child(1) .js-line { stroke: var(--nachtblau-gruen, #a6d49e) !important; }
+        .tracenb1 .js-line, .legend .traces:nth-child(2) .js-line { stroke: var(--nachtblau-rot, #f0736a) !important; }
+        .xtick text, .ytick text, .legendtext { fill: var(--nachtblau-text-sekundaer, #8794a5) !important; }
+        .gridlayer path { stroke: var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; }
+        .hoverlayer .legend rect.bg, .hoverlayer .hovertext path { fill: var(--nachtblau-flaeche-erhoeht, #222b3c) !important; stroke: var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; }
+        .hoverlayer text { fill: var(--nachtblau-text, #f2f5f8) !important; }
+        .spikeline { stroke: var(--nachtblau-text-sekundaer, #8794a5) !important; stroke-width: 1px !important; stroke-dasharray: 3px, 3px !important; }
+
+  - type: custom:plotly-graph
+    title: Image-Speicher
+    hours_to_show: 7d
+    refresh_interval: auto
+    ha_theme: false
+    extended_touch_support: false
+    config:
+      displayModeBar: false
+      scrollZoom: false
+      doubleClick: false
+    defaults:
+      entity:
+        yaxis: y
+        unit_of_measurement: GB
+    entities:
       - entity: sensor.local_docker_image_speicher
         name: Images
-        color: '#7fb3d5'
-        unit: GB
-        statistics:
-          type: mean
-          period: hour
-      # ab HA-Arcane 0.7.0, Option "Freigebbarer Speicher"
+        uid: nb0
+        line:
+          color: '#7fb3d5'
+          width: 2
+          shape: spline
+          smoothing: 0.6
+        statistic: mean
+        period: hour
+        hovertemplate: '%{y:.1f} GB'
       - entity: sensor.docker_freigebbarer_image_speicher
         name: freigebbar
-        color: '#e6b566'
-        unit: GB
-        statistics:
-          type: mean
-          period: hour
+        uid: nb1
+        line:
+          color: '#e6b566'
+          width: 2
+          shape: spline
+          smoothing: 0.6
+        statistic: mean
+        period: hour
+        hovertemplate: '%{y:.1f} GB'
+    layout:
+      height: 150
+      dragmode: false
+      separators: ',.'
+      margin:
+        l: 30
+        r: 6
+        t: 6
+        b: 22
+      paper_bgcolor: rgba(0, 0, 0, 0)
+      plot_bgcolor: rgba(0, 0, 0, 0)
+      font:
+        family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif
+        size: 11
+        color: '#8794a5'
+      showlegend: true
+      hovermode: x unified
+      hoverlabel:
+        bgcolor: '#222b3c'
+        bordercolor: rgba(255, 255, 255, 0.06)
+        font:
+          color: '#f2f5f8'
+          size: 12
+      legend:
+        orientation: h
+        x: 0.5
+        xanchor: center
+        y: -0.14
+        yanchor: top
+        font:
+          size: 11
+      xaxis:
+        fixedrange: true
+        showgrid: false
+        automargin: true
+        tickformat: '%d.%m.'
+        hoverformat: '%d.%m. %H:%M'
+      yaxis:
+        fixedrange: true
+        title:
+          text: ''
+        gridcolor: rgba(255, 255, 255, 0.06)
+        griddash: dot
+        zeroline: false
+        nticks: 4
+        ticksuffix: ' '
+        tickformat: .1f
+    card_mod:
+      style: |
+        ha-card {
+          background: var(--nachtblau-unterkachel, rgba(255, 255, 255, 0.028)) !important;
+          border: 1px solid var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important;
+          border-radius: 16px !important;
+          box-shadow: none !important;
+          padding: 0 4px 2px !important;
+        }
+        #title { padding: 10px 8px 0 !important; font-size: 13px !important; font-weight: 400 !important; text-align: left !important; color: var(--nachtblau-label, #b4c0cf) !important; background: none !important; }
+        /* Farben je Modus: Plotly zeichnet beim Themewechsel nicht neu.
+           Linien tragen ihre uid als Klasse (trace<uid>), Balken nach Reihenfolge;
+           Legende und Tooltip-Liste nach Reihenfolge. */
+        .tracenb0 .js-line, .legend .traces:nth-child(1) .js-line { stroke: var(--nachtblau-blau, #7fb3d5) !important; }
+        .tracenb1 .js-line, .legend .traces:nth-child(2) .js-line { stroke: var(--nachtblau-amber, #e6b566) !important; }
+        .xtick text, .ytick text, .legendtext { fill: var(--nachtblau-text-sekundaer, #8794a5) !important; }
+        .gridlayer path { stroke: var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; }
+        .hoverlayer .legend rect.bg, .hoverlayer .hovertext path { fill: var(--nachtblau-flaeche-erhoeht, #222b3c) !important; stroke: var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; }
+        .hoverlayer text { fill: var(--nachtblau-text, #f2f5f8) !important; }
+        .spikeline { stroke: var(--nachtblau-text-sekundaer, #8794a5) !important; stroke-width: 1px !important; stroke-dasharray: 3px, 3px !important; }

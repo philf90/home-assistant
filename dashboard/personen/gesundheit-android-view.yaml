@@ -4,7 +4,7 @@
 # Art:           view
 # Bereich:       personen
 # Status:        aktiv
-# Karten:        apexcharts-card, button-card, card-mod, decluttering-card
+# Karten:        button-card, card-mod, decluttering-card, plotly-graph
 # Templates:     top_navigation (navigation-templates.yaml)
 # Einfuegen:     Raw-Konfigurationseditor unter views: oder per !include
 # Platzhalter:   sensor.iphone_*, input_*.iphone_*,
@@ -52,11 +52,17 @@
 #   Tagesende, wenn das Ende der Nacht an diesem Tag liegt; sonst bleibt er
 #   leer (Nacht ohne Uhr). Der Recorder behaelt 10 Tage, 7 Naechte passen.
 #
+# DIAGRAMME (plotly-graph): Bauweise wie in gesundheit-view.yaml, "Hinweise
+#   zu den Diagrammen": 7 Tage von heute minus 6 bis heute, Tagesgrenzen in
+#   Serverzeit, Saeulen und Punkte in der Tagesmitte. Tagesmittel und
+#   niedrigster Puls rechnet ein Filter aus dem Verlauf (vorher group_by avg
+#   und min).
+#
 # Sichtbar nur fuer das Konto der Person (design/routen.yaml, Klasse person).
 # Erreichbar ueber den Link "Zur Gesundheit-View" im Popup ihrer Personenkarte
 # (variables.gesundheit.ansicht in person-presence-karte.yaml).
 #
-# Voraussetzung: custom:button-card + custom:apexcharts-card +
+# Voraussetzung: custom:button-card + custom:plotly-graph +
 #                custom:decluttering-card + card-mod (alle via HACS)
 #                + Helfer und Automation aus schlaf-android-konfig.yaml
 #                + Verbrauchszaehler sensor.iphone_2_bewegung_heute (siehe
@@ -266,110 +272,134 @@ sections:
           - border: '1px solid color-mix(in srgb, var(--nachtblau-rot, #f0736a) 24%, transparent)'
           grid: *kachel_grid
           img_cell: *kachel_img
-    - type: custom:apexcharts-card
-      apex_config:
-        chart:
-          background: transparent
-          fontFamily: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif
-          foreColor: '#8794a5'
-          height: 170
-          stacked: false
-          toolbar:
-            show: false
-        dataLabels:
-          enabled: false
-        grid:
-          borderColor: rgba(255,255,255,0.06)
-          strokeDashArray: 3
+    - type: custom:plotly-graph
+      visible_range: |
+        $fn ({ hass }) => {
+          const fmt = new Intl.DateTimeFormat('en-US', { timeZone: hass.config.time_zone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' });
+          const teile = (t) => Object.fromEntries(fmt.formatToParts(t).map((p) => [p.type, +p.value]));
+          const off = (t) => { const p = teile(t); return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) - Math.floor(t / 6e4) * 6e4; };
+          // 0 Uhr Serverzeit des Tages von t, verschoben um n Tage (ms)
+          const tag0 = (t, n = 0) => { const p = teile(t); const u = Date.UTC(p.year, p.month - 1, p.day + n); return u - off(u - off(u)); };
+          const jetzt = Date.now();
+          return [tag0(jetzt, -6), tag0(jetzt, 1)];
+        }
+      time_zone: server
+      refresh_interval: auto
+      ha_theme: false
+      extended_touch_support: false
+      config:
+        displayModeBar: false
+        scrollZoom: false
+        doubleClick: false
+      defaults:
+        entity:
+          yaxis: y
+          unit_of_measurement: Schritte
+      entities:
+      - entity: sensor.iphone_2_daily_steps
+        internal: true
+        statistic: state
+        period: day
+        filters:
+        - fn: |
+            async ({ hass, vars }) => {
+              // Tageswert = Zaehlerstand am Tagesende aus der Langzeitstatistik (types: state), nicht die
+              // Tagessumme (change), siehe "Schritte 30 Tage" im Kopf. Heute: aktueller Sensorwert.
+              const id = 'sensor.iphone_2_daily_steps';
+              const fmt = new Intl.DateTimeFormat('en-US', { timeZone: hass.config.time_zone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' });
+              const teile = (t) => Object.fromEntries(fmt.formatToParts(t).map((p) => [p.type, +p.value]));
+              const off = (t) => { const p = teile(t); return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) - Math.floor(t / 6e4) * 6e4; };
+              // 0 Uhr Serverzeit des Tages von t, verschoben um n Tage (ms)
+              const tag0 = (t, n = 0) => { const p = teile(t); const u = Date.UTC(p.year, p.month - 1, p.day + n); return u - off(u - off(u)); };
+              const jetzt = Date.now(), heute = tag0(jetzt), t0 = tag0(jetzt, -6);
+              const res = await hass.callWS({ type: 'recorder/statistics_during_period', start_time: new Date(t0).toISOString(), end_time: new Date(jetzt).toISOString(), statistic_ids: [id], period: 'day', types: ['state', 'change'] });
+              const tage = (res[id] || []).filter((r) => r.start < heute).map((r) => ({ t: r.start, v: r.change > 0 ? r.state : null }));
+              const x = [], y = [];
+              tage.filter((d) => d.t >= t0).forEach((d) => { x.push(new Date(d.t)); y.push(d.v); });
+              const s = hass.states[id];
+              const v = s ? parseFloat(s.state) : NaN;
+              if (!isNaN(v) && tag0(new Date(s.last_updated).getTime()) === heute) { x.push(new Date(heute)); y.push(v); }
+              vars.schritte = { x, y };
+              return { xs: [], ys: [] };
+            }
+      - entity: sensor.iphone_2_daily_steps
+        name: Schritte
+        type: bar
+        statistic: state
+        period: day
+        xperiod: 86400000
+        xperiodalignment: middle
+        marker:
+          color: '#7fb3d5'
+          cornerradius: 4
+        hovertemplate: '%{y:,.0f}'
+        filters:
+        - fn: '({ vars }) => ({ xs: vars.schritte.x, ys: vars.schritte.y })'
+      layout:
+        height: 170
+        dragmode: false
+        separators: ',.'
+        margin:
+          l: 38
+          r: 6
+          t: 6
+          b: 22
+        paper_bgcolor: rgba(0, 0, 0, 0)
+        plot_bgcolor: rgba(0, 0, 0, 0)
+        font:
+          family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif
+          size: 11
+          color: '#8794a5'
+        showlegend: true
+        hovermode: x unified
+        hoverlabel:
+          bgcolor: '#222b3c'
+          bordercolor: rgba(255, 255, 255, 0.06)
+          font:
+            color: '#f2f5f8'
+            size: 12
         legend:
-          show: false
-        markers:
-          size: 0
-          strokeWidth: 0
-        plotOptions:
-          bar:
-            borderRadius: 4
-            columnWidth: 55%
-        tooltip:
-          theme: dark
-          x:
-            format: dd.MM.
+          orientation: h
+          x: 0.5
+          xanchor: center
+          y: -0.14
+          yanchor: top
+          font:
+            size: 11
         xaxis:
-          labels:
-            format: dd.MM.
-          tooltip:
-            enabled: false
+          fixedrange: true
+          showgrid: false
+          automargin: true
+          tickformat: '%d.%m.'
+          hoverformat: '%d.%m.'
+          dtick: 86400000
+          ticklabelmode: period
+          tickfont:
+            size: 10
         yaxis:
-          forceNiceScale: true
-          min: 0
-          tickAmount: 4
-          labels:
-            formatter: EVAL:function(v){ return (v===null||v===undefined)?'':Number(v).toLocaleString('de-DE',{maximumFractionDigits:0}); }
+          fixedrange: true
+          title:
+            text: ''
+          gridcolor: rgba(255, 255, 255, 0.06)
+          griddash: dot
+          zeroline: false
+          nticks: 5
+          ticksuffix: ' '
+          rangemode: tozero
+          tickformat: ',.0f'
+        bargap: 0.45
       card_mod:
         style: |
-          ha-card {
-            background: none !important;
-            border: none !important;
-            box-shadow: none !important;
-          }
-          /* ApexCharts 5.3.3 setzt am Legendentext padding-left:15px + margin-left:-15px (Text liegt ueber dem Punkt).
-             Beides neutralisieren und echten Abstand zum Farbpunkt setzen. */
-          .apexcharts-legend-text {
-            margin-left: 0 !important;
-            padding-left: 6px !important;
-          }
-          /* Farben je Modus (apexcharts-card zeichnet beim Wechsel nicht neu): Serien nach Index,
-             Legende nach rel = Index + 1. Index 0 Blau/Rot je nach Diagramm ueber --ge-0, siehe unten. */
-          .apexcharts-series[data\:realIndex="0"], .apexcharts-legend-series[rel="1"] { --ge-c: var(--ge-0); }
-          .apexcharts-series[data\:realIndex="1"], .apexcharts-legend-series[rel="2"] { --ge-c: var(--ge-1); }
-          .apexcharts-series[data\:realIndex="2"], .apexcharts-legend-series[rel="3"] { --ge-c: var(--ge-2); }
-          .apexcharts-series[data\:realIndex="3"], .apexcharts-legend-series[rel="4"] { --ge-c: var(--ge-3); }
-          .apexcharts-bar-area { fill: var(--ge-c); stroke: var(--ge-c); }
-          .apexcharts-line { stroke: var(--ge-c); }
-          .apexcharts-marker { fill: var(--ge-c); }
-          .apexcharts-xaxis-label, .apexcharts-yaxis-label { fill: var(--nachtblau-text-sekundaer, #8794a5); }
-          .apexcharts-legend-text { color: var(--nachtblau-text-sekundaer, #8794a5) !important; }
-          .apexcharts-gridline { stroke: var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)); }
-          /* Tooltips folgen dem Modus wie Popups (erhoehte Flaeche); ApexCharts faerbt sie sonst fest dunkel (tooltip.theme) */
-          .apexcharts-tooltip, .apexcharts-xaxistooltip, .apexcharts-yaxistooltip { background: var(--nachtblau-flaeche-erhoeht, #222b3c) !important; color: var(--nachtblau-text, #f2f5f8) !important; border: 1px solid var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; }
-          .apexcharts-tooltip { box-shadow: 0 8px 20px -10px var(--nachtblau-schatten, rgba(0, 0, 0, 0.7)) !important; font-size: 12px !important; }
-          .apexcharts-tooltip-title { background: var(--nachtblau-unterkachel, rgba(255, 255, 255, 0.028)) !important; border-bottom: 1px solid var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; font-size: 12px !important; padding: 4px 10px !important; margin-bottom: 2px !important; }
-          .apexcharts-tooltip-y-group { padding: 2px 0 !important; }
-          .apexcharts-xaxistooltip-bottom::before { border-bottom-color: var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; }
-          .apexcharts-xaxistooltip-bottom::after { border-bottom-color: var(--nachtblau-flaeche-erhoeht, #222b3c) !important; }
-          /* Punkt im Tooltip: Serienfarbe des Modus statt der dunklen aus series */
-          .apexcharts-tooltip-series-group-0 .apexcharts-tooltip-marker { color: var(--ge-0) !important; }
-          .apexcharts-tooltip-series-group-1 .apexcharts-tooltip-marker { color: var(--ge-1) !important; }
-          .apexcharts-tooltip-series-group-2 .apexcharts-tooltip-marker { color: var(--ge-2) !important; }
-          .apexcharts-tooltip-series-group-3 .apexcharts-tooltip-marker { color: var(--ge-3) !important; }
-          ha-card { --ge-0: var(--nachtblau-blau, #7fb3d5); }
-      graph_span: 6d
-      header:
-        show: false
-      series:
-      - type: column
-        entity: sensor.iphone_2_daily_steps
-        name: Schritte
-        color: '#7fb3d5'
-        opacity: 1
-        float_precision: 0
-        data_generator: |
-          // Tageswert = Zaehlerstand am Tagesende aus der Langzeitstatistik (types: state), nicht die
-          // Tagessumme (change): wie "Schritte 30 Tage" in gesundheit-view.yaml. Heute: aktueller Sensorwert.
-          const tz = hass.config.time_zone;
-          const id = entity.entity_id;
-          const t0 = moment.tz(start, tz).add(12, 'hour').startOf('day'); // start liegt bei Zeitumstellung 1 h neben 0 Uhr
-          const heute = moment.tz(tz).startOf('day').valueOf();
-          const res = await hass.callWS({ type: 'recorder/statistics_during_period', start_time: t0.toISOString(), end_time: new Date().toISOString(), statistic_ids: [id], period: 'day', types: ['state', 'change'] });
-          const out = (res[id] || []).filter((r) => r.start < heute).map((r) => [r.start, r.change > 0 ? r.state : null]);
-          const s = hass.states[id];
-          const v = s ? parseFloat(s.state) : NaN;
-          if (!isNaN(v) && new Date(s.last_updated).toDateString() === new Date().toDateString()) out.push([heute, v]);
-          return out;
-      # 7 Tage, die Achse reicht bis heute 0 Uhr (Saeulen stehen auf 0 Uhr), wie das Schlaf-Diagramm
-      span:
-        start: day
-        offset: -6d
+          ha-card { background: none !important; border: none !important; box-shadow: none !important; }
+          /* Farben je Modus: Plotly zeichnet beim Themewechsel nicht neu.
+             Linien tragen ihre uid als Klasse (trace<uid>), Balken nach Reihenfolge;
+             Legende und Tooltip-Liste nach Reihenfolge. */
+          .barlayer .trace:nth-child(1) path, .legend .traces:nth-child(1) .legendpoints path { fill: var(--nachtblau-blau, #7fb3d5) !important; }
+          .xtick text, .ytick text, .legendtext { fill: var(--nachtblau-text-sekundaer, #8794a5) !important; }
+          .gridlayer path { stroke: var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; }
+          .hoverlayer .legend rect.bg, .hoverlayer .hovertext path { fill: var(--nachtblau-flaeche-erhoeht, #222b3c) !important; stroke: var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; }
+          .hoverlayer text { fill: var(--nachtblau-text, #f2f5f8) !important; }
+          .spikeline { stroke: var(--nachtblau-text-sekundaer, #8794a5) !important; stroke-width: 1px !important; stroke-dasharray: 3px, 3px !important; }
   - type: vertical-stack
     visibility: *nur_person
     card_mod: *huelle
@@ -457,97 +487,163 @@ sections:
         - border: '1px solid color-mix(in srgb, var(--nachtblau-rot, #f0736a) 24%, transparent)'
         grid: *kachel_grid
         img_cell: *kachel_img
-    - type: custom:apexcharts-card
-      apex_config:
-        chart:
-          background: transparent
-          fontFamily: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif
-          foreColor: '#8794a5'
-          height: 170
-          stacked: false
-          toolbar:
-            show: false
-        dataLabels:
-          enabled: false
-        grid:
-          borderColor: rgba(255,255,255,0.06)
-          strokeDashArray: 3
-        legend:
-          fontSize: 11px
-          itemMargin:
-            horizontal: 10
-            vertical: 2
-          labels:
-            colors: '#8794a5'
-          markers:
-            size: 5
-            strokeWidth: 0
-          show: true
-        markers:
-          size: 4
-          strokeWidth: 0
-        stroke:
-          curve: smooth
+    - type: custom:plotly-graph
+      visible_range: |
+        $fn ({ hass }) => {
+          const fmt = new Intl.DateTimeFormat('en-US', { timeZone: hass.config.time_zone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' });
+          const teile = (t) => Object.fromEntries(fmt.formatToParts(t).map((p) => [p.type, +p.value]));
+          const off = (t) => { const p = teile(t); return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) - Math.floor(t / 6e4) * 6e4; };
+          // 0 Uhr Serverzeit des Tages von t, verschoben um n Tage (ms)
+          const tag0 = (t, n = 0) => { const p = teile(t); const u = Date.UTC(p.year, p.month - 1, p.day + n); return u - off(u - off(u)); };
+          const jetzt = Date.now();
+          return [tag0(jetzt, -6), tag0(jetzt, 1)];
+        }
+      time_zone: server
+      refresh_interval: auto
+      ha_theme: false
+      extended_touch_support: false
+      config:
+        displayModeBar: false
+        scrollZoom: false
+        doubleClick: false
+      defaults:
+        entity:
+          yaxis: y
+          unit_of_measurement: bpm
+      entities:
+      - entity: sensor.iphone_2_heart_rate
+        name: Tagesmittel
+        uid: nb0
+        line:
+          color: '#f0736a'
           width: 2
-        tooltip:
-          theme: dark
-          x:
-            format: dd.MM.
+          shape: spline
+          smoothing: 0.6
+        mode: lines+markers
+        marker:
+          size: 7
+        hovertemplate: '%{y:.0f} bpm'
+        xperiod: 86400000
+        xperiodalignment: middle
+        extend_to_present: false
+        filters:
+        - fn: |
+            ({ xs, ys, hass }) => {
+              const fmt = new Intl.DateTimeFormat('en-US', { timeZone: hass.config.time_zone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' });
+              const teile = (t) => Object.fromEntries(fmt.formatToParts(t).map((p) => [p.type, +p.value]));
+              const off = (t) => { const p = teile(t); return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) - Math.floor(t / 6e4) * 6e4; };
+              // 0 Uhr Serverzeit des Tages von t, verschoben um n Tage (ms)
+              const tag0 = (t, n = 0) => { const p = teile(t); const u = Date.UTC(p.year, p.month - 1, p.day + n); return u - off(u - off(u)); };
+              const jetzt = Date.now();
+              const ox = [], oy = [];
+              for (let n = -6; n <= 0; n++) {
+                const a = tag0(jetzt, n), b = tag0(jetzt, n + 1);
+                const w = [];
+                xs.forEach((x, i) => { const t = +x, y = parseFloat(ys[i]); if (t >= a && t < b && !isNaN(y)) w.push(y); });
+                ox.push(new Date(a));
+                oy.push(w.length ? w.reduce((a, b) => a + b, 0) / w.length : null);
+              }
+              return { xs: ox, ys: oy };
+            }
+      - entity: sensor.iphone_2_heart_rate
+        name: Niedrigster
+        uid: nb1
+        line:
+          color: '#b399d4'
+          width: 2
+          shape: spline
+          smoothing: 0.6
+        mode: lines+markers
+        marker:
+          size: 7
+        hovertemplate: '%{y:.0f} bpm'
+        xperiod: 86400000
+        xperiodalignment: middle
+        extend_to_present: false
+        filters:
+        - fn: |
+            ({ xs, ys, hass }) => {
+              const fmt = new Intl.DateTimeFormat('en-US', { timeZone: hass.config.time_zone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' });
+              const teile = (t) => Object.fromEntries(fmt.formatToParts(t).map((p) => [p.type, +p.value]));
+              const off = (t) => { const p = teile(t); return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) - Math.floor(t / 6e4) * 6e4; };
+              // 0 Uhr Serverzeit des Tages von t, verschoben um n Tage (ms)
+              const tag0 = (t, n = 0) => { const p = teile(t); const u = Date.UTC(p.year, p.month - 1, p.day + n); return u - off(u - off(u)); };
+              const jetzt = Date.now();
+              const ox = [], oy = [];
+              for (let n = -6; n <= 0; n++) {
+                const a = tag0(jetzt, n), b = tag0(jetzt, n + 1);
+                const w = [];
+                xs.forEach((x, i) => { const t = +x, y = parseFloat(ys[i]); if (t >= a && t < b && !isNaN(y)) w.push(y); });
+                ox.push(new Date(a));
+                oy.push(w.length ? Math.min(...w) : null);
+              }
+              return { xs: ox, ys: oy };
+            }
+      layout:
+        height: 170
+        dragmode: false
+        separators: ',.'
+        margin:
+          l: 30
+          r: 6
+          t: 6
+          b: 22
+        paper_bgcolor: rgba(0, 0, 0, 0)
+        plot_bgcolor: rgba(0, 0, 0, 0)
+        font:
+          family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif
+          size: 11
+          color: '#8794a5'
+        showlegend: true
+        hovermode: x unified
+        hoverlabel:
+          bgcolor: '#222b3c'
+          bordercolor: rgba(255, 255, 255, 0.06)
+          font:
+            color: '#f2f5f8'
+            size: 12
+        legend:
+          orientation: h
+          x: 0.5
+          xanchor: center
+          y: -0.14
+          yanchor: top
+          font:
+            size: 11
         xaxis:
-          labels:
-            format: dd.MM.
+          fixedrange: true
+          showgrid: false
+          automargin: true
+          tickformat: '%d.%m.'
+          hoverformat: '%d.%m.'
+          dtick: 86400000
+          ticklabelmode: period
+          tickfont:
+            size: 10
         yaxis:
-          forceNiceScale: true
-          tickAmount: 3
-          labels:
-            formatter: EVAL:function(v){ return (v===null||v===undefined)?'':Number(v).toLocaleString('de-DE',{maximumFractionDigits:0}); }
+          fixedrange: true
+          title:
+            text: ''
+          gridcolor: rgba(255, 255, 255, 0.06)
+          griddash: dot
+          zeroline: false
+          nticks: 4
+          ticksuffix: ' '
       card_mod:
         style: |
-          ha-card { --ge-0: var(--nachtblau-rot, #f0736a); --ge-1: var(--nachtblau-violett, #b399d4); }
-          /* Rest wie die uebrigen Diagramme der View (Anker apex_stil kann nicht ergaenzt werden) */
-          ha-card {
-            background: none !important;
-            border: none !important;
-            box-shadow: none !important;
-          }
-          .apexcharts-legend-text { margin-left: 0 !important; padding-left: 6px !important; color: var(--nachtblau-text-sekundaer, #8794a5) !important; }
-          .apexcharts-series[data\:realIndex="0"], .apexcharts-legend-series[rel="1"] { --ge-c: var(--ge-0); }
-          .apexcharts-series[data\:realIndex="1"], .apexcharts-legend-series[rel="2"] { --ge-c: var(--ge-1); }
-          .apexcharts-line { stroke: var(--ge-c); }
-          .apexcharts-marker { fill: var(--ge-c); }
-          .apexcharts-xaxis-label, .apexcharts-yaxis-label { fill: var(--nachtblau-text-sekundaer, #8794a5); }
-          .apexcharts-gridline { stroke: var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)); }
-          .apexcharts-tooltip, .apexcharts-xaxistooltip, .apexcharts-yaxistooltip { background: var(--nachtblau-flaeche-erhoeht, #222b3c) !important; color: var(--nachtblau-text, #f2f5f8) !important; border: 1px solid var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; }
-          .apexcharts-tooltip { box-shadow: 0 8px 20px -10px var(--nachtblau-schatten, rgba(0, 0, 0, 0.7)) !important; font-size: 12px !important; }
-          .apexcharts-tooltip-title { background: var(--nachtblau-unterkachel, rgba(255, 255, 255, 0.028)) !important; border-bottom: 1px solid var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; font-size: 12px !important; padding: 4px 10px !important; margin-bottom: 2px !important; }
-          .apexcharts-xaxistooltip-bottom::before { border-bottom-color: var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; }
-          .apexcharts-xaxistooltip-bottom::after { border-bottom-color: var(--nachtblau-flaeche-erhoeht, #222b3c) !important; }
-          .apexcharts-tooltip-series-group-0 .apexcharts-tooltip-marker { color: var(--ge-0) !important; }
-          .apexcharts-tooltip-series-group-1 .apexcharts-tooltip-marker { color: var(--ge-1) !important; }
-      graph_span: 7d
-      header:
-        show: false
-      series:
-      - type: line
-        entity: sensor.iphone_2_heart_rate
-        name: Tagesmittel
-        color: '#f0736a'
-        float_precision: 0
-        group_by:
-          duration: 1d
-          fill: 'null'
-          func: avg
-      - type: line
-        entity: sensor.iphone_2_heart_rate
-        name: Niedrigster
-        color: '#b399d4'
-        float_precision: 0
-        group_by:
-          duration: 1d
-          fill: 'null'
-          func: min
-      span:
-        end: day
+          ha-card { background: none !important; border: none !important; box-shadow: none !important; }
+          /* Farben je Modus: Plotly zeichnet beim Themewechsel nicht neu.
+             Linien tragen ihre uid als Klasse (trace<uid>), Balken nach Reihenfolge;
+             Legende und Tooltip-Liste nach Reihenfolge. */
+          .tracenb0 .js-line, .legend .traces:nth-child(1) .js-line { stroke: var(--nachtblau-rot, #f0736a) !important; }
+          .tracenb0 .point, .legend .traces:nth-child(1) .scatterpts { fill: var(--nachtblau-rot, #f0736a) !important; }
+          .tracenb1 .js-line, .legend .traces:nth-child(2) .js-line { stroke: var(--nachtblau-violett, #b399d4) !important; }
+          .tracenb1 .point, .legend .traces:nth-child(2) .scatterpts { fill: var(--nachtblau-violett, #b399d4) !important; }
+          .xtick text, .ytick text, .legendtext { fill: var(--nachtblau-text-sekundaer, #8794a5) !important; }
+          .gridlayer path { stroke: var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; }
+          .hoverlayer .legend rect.bg, .hoverlayer .hovertext path { fill: var(--nachtblau-flaeche-erhoeht, #222b3c) !important; stroke: var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; }
+          .hoverlayer text { fill: var(--nachtblau-text, #f2f5f8) !important; }
+          .spikeline { stroke: var(--nachtblau-text-sekundaer, #8794a5) !important; stroke-width: 1px !important; stroke-dasharray: 3px, 3px !important; }
 - type: grid
   cards:
   - type: vertical-stack
@@ -640,152 +736,182 @@ sections:
         - grid-template-areas: '"seg"'
       tap_action:
         action: none
-    - type: custom:apexcharts-card
-      apex_config:
-        chart:
-          background: transparent
-          fontFamily: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif
-          foreColor: '#8794a5'
-          height: 170
-          stacked: true
-          toolbar:
-            show: false
-        dataLabels:
-          enabled: false
-        grid:
-          borderColor: rgba(255,255,255,0.06)
-          strokeDashArray: 3
+    - type: custom:plotly-graph
+      visible_range: |
+        $fn ({ hass }) => {
+          const fmt = new Intl.DateTimeFormat('en-US', { timeZone: hass.config.time_zone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' });
+          const teile = (t) => Object.fromEntries(fmt.formatToParts(t).map((p) => [p.type, +p.value]));
+          const off = (t) => { const p = teile(t); return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) - Math.floor(t / 6e4) * 6e4; };
+          // 0 Uhr Serverzeit des Tages von t, verschoben um n Tage (ms)
+          const tag0 = (t, n = 0) => { const p = teile(t); const u = Date.UTC(p.year, p.month - 1, p.day + n); return u - off(u - off(u)); };
+          const jetzt = Date.now();
+          return [tag0(jetzt, -6), tag0(jetzt, 1)];
+        }
+      time_zone: server
+      refresh_interval: auto
+      ha_theme: false
+      extended_touch_support: false
+      config:
+        displayModeBar: false
+        scrollZoom: false
+        doubleClick: false
+      entities:
+      - entity: input_datetime.iphone_2_nacht_ende
+        internal: true
+        filters:
+        - fn: |
+            async ({ hass, vars }) => {
+              // Ein Tag zeigt den Helferwert vom Tagesende, wenn das Ende der Nacht
+              // (input_datetime.iphone_2_nacht_ende, Zustand "JJJJ-MM-TT hh:mm:ss") an diesem Tag liegt;
+              // sonst leer (Nacht ohne Uhr: die Helfer behalten die Vornacht). Siehe Kopf.
+              const ende = 'input_datetime.iphone_2_nacht_ende';
+              const ids = ['input_number.iphone_2_nacht_tief', 'input_number.iphone_2_nacht_leicht', 'input_number.iphone_2_nacht_rem', 'input_number.iphone_2_nacht_wach'];
+              const fmt = new Intl.DateTimeFormat('en-US', { timeZone: hass.config.time_zone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' });
+              const teile = (t) => Object.fromEntries(fmt.formatToParts(t).map((p) => [p.type, +p.value]));
+              const off = (t) => { const p = teile(t); return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) - Math.floor(t / 6e4) * 6e4; };
+              // 0 Uhr Serverzeit des Tages von t, verschoben um n Tage (ms)
+              const tag0 = (t, n = 0) => { const p = teile(t); const u = Date.UTC(p.year, p.month - 1, p.day + n); return u - off(u - off(u)); };
+              const dauer = (h) => { if (h == null) return ''; const m = Math.round(h * 60); return m >= 60 ? Math.floor(m / 60) + ' h ' + String(m % 60).padStart(2, '0') + ' min' : m + ' min'; };
+              const jetzt = Date.now();
+              const h = await hass.callWS({ type: 'history/history_during_period', start_time: new Date(tag0(jetzt, -6)).toISOString(), end_time: new Date(jetzt).toISOString(), entity_ids: [...ids, ende], minimal_response: true, no_attributes: true, significant_changes_only: false });
+              // letzter gueltiger Zustand bis Zeitpunkt t (unavailable/unknown ueberspringen)
+              const at = (id, t) => { let v = null; for (const p of (h[id] || [])) { if (p.lu * 1000 > t) break; if (p.s !== 'unknown' && p.s !== 'unavailable') v = p.s; } return v; };
+              const datum = (t) => { const p = teile(t); return p.year + '-' + String(p.month).padStart(2, '0') + '-' + String(p.day).padStart(2, '0'); };
+              const s = { x: [], tief: [], leicht: [], rem: [], wach: [] };
+              for (let n = -6; n <= 0; n++) {
+                const d = tag0(jetzt, n), e = Math.min(tag0(jetzt, n + 1) - 1, jetzt);
+                const en = at(ende, e);
+                const passt = !!en && en.slice(0, 10) === datum(d);
+                s.x.push(new Date(d));
+                ['tief', 'leicht', 'rem', 'wach'].forEach((k, i) => { const v = parseFloat(at(ids[i], e)); s[k].push(passt && !isNaN(v) ? v / 60 : null); });
+              }
+              for (const k of ['tief', 'leicht', 'rem', 'wach']) s[k + 'T'] = s[k].map(dauer);
+              vars.schlaf = s;
+              return { xs: [], ys: [] };
+            }
+      - entity: input_datetime.iphone_2_nacht_ende
+        name: Tief
+        type: bar
+        xperiod: 86400000
+        xperiodalignment: middle
+        marker:
+          color: '#b399d4'
+        unit_of_measurement: h
+        customdata: $ex vars.schlaf.tiefT
+        hovertemplate: '%{customdata}'
+        filters:
+        - fn: '({ vars }) => ({ xs: vars.schlaf.x, ys: vars.schlaf.tief })'
+      - entity: input_datetime.iphone_2_nacht_ende
+        name: Leicht
+        type: bar
+        xperiod: 86400000
+        xperiodalignment: middle
+        marker:
+          color: '#7fb3d5'
+        unit_of_measurement: h
+        customdata: $ex vars.schlaf.leichtT
+        hovertemplate: '%{customdata}'
+        filters:
+        - fn: '({ vars }) => ({ xs: vars.schlaf.x, ys: vars.schlaf.leicht })'
+      - entity: input_datetime.iphone_2_nacht_ende
+        name: REM
+        type: bar
+        xperiod: 86400000
+        xperiodalignment: middle
+        marker:
+          color: '#77d4d0'
+        unit_of_measurement: h
+        customdata: $ex vars.schlaf.remT
+        hovertemplate: '%{customdata}'
+        filters:
+        - fn: '({ vars }) => ({ xs: vars.schlaf.x, ys: vars.schlaf.rem })'
+      - entity: input_datetime.iphone_2_nacht_ende
+        name: Wach
+        type: bar
+        xperiod: 86400000
+        xperiodalignment: middle
+        marker:
+          color: '#e6b566'
+          cornerradius: 4
+        unit_of_measurement: h
+        customdata: $ex vars.schlaf.wachT
+        hovertemplate: '%{customdata}'
+        filters:
+        - fn: '({ vars }) => ({ xs: vars.schlaf.x, ys: vars.schlaf.wach })'
+      layout:
+        height: 170
+        dragmode: false
+        separators: ',.'
+        margin:
+          l: 26
+          r: 6
+          t: 10
+          b: 22
+        paper_bgcolor: rgba(0, 0, 0, 0)
+        plot_bgcolor: rgba(0, 0, 0, 0)
+        font:
+          family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif
+          size: 11
+          color: '#8794a5'
+        showlegend: true
+        hovermode: x unified
+        hoverlabel:
+          bgcolor: '#222b3c'
+          bordercolor: rgba(255, 255, 255, 0.06)
+          font:
+            color: '#f2f5f8'
+            size: 12
         legend:
-          fontSize: 11px
-          itemMargin:
-            horizontal: 10
-            vertical: 2
-          labels:
-            colors: '#8794a5'
-          markers:
-            size: 5
-            strokeWidth: 0
-          show: true
-        markers:
-          size: 4
-          strokeWidth: 0
-        plotOptions:
-          bar:
-            borderRadius: 4
-            columnWidth: 55%
-        stroke:
-          curve: smooth
-          width: 0
-        tooltip:
-          theme: dark
-          x:
-            format: dd.MM.
+          orientation: h
+          x: 0.5
+          xanchor: center
+          y: -0.14
+          yanchor: top
+          font:
+            size: 11
+          traceorder: normal
+          entrywidth: 0.25
+          entrywidthmode: fraction
         xaxis:
-          labels:
-            format: dd.MM.
-          tooltip:
-            enabled: false
+          fixedrange: true
+          showgrid: false
+          automargin: true
+          tickformat: '%d.%m.'
+          hoverformat: '%d.%m.'
+          dtick: 86400000
+          ticklabelmode: period
+          tickfont:
+            size: 10
         yaxis:
-          forceNiceScale: true
-          labels:
-            formatter: EVAL:function(v){ return (v===null||v===undefined)?'':Number(v).toLocaleString('de-DE',{minimumFractionDigits:0,maximumFractionDigits:1}); }
-          min: 0
-          max: 12
-          tickAmount: 4
+          fixedrange: true
+          title:
+            text: ''
+          gridcolor: rgba(255, 255, 255, 0.06)
+          griddash: dot
+          zeroline: false
+          ticksuffix: ' '
+          range:
+          - 0
+          - 12
+          dtick: 3
+          tickformat: ',.1~f'
+        barmode: stack
+        bargap: 0.45
       card_mod:
         style: |
-          ha-card { --ge-0: var(--nachtblau-violett, #b399d4); --ge-1: var(--nachtblau-blau, #7fb3d5); --ge-2: var(--nachtblau-tuerkis-hell, #77d4d0); --ge-3: var(--nachtblau-amber, #e6b566); }
-          ha-card {
-            background: none !important;
-            border: none !important;
-            box-shadow: none !important;
-          }
-          .apexcharts-legend-text { margin-left: 0 !important; padding-left: 6px !important; color: var(--nachtblau-text-sekundaer, #8794a5) !important; }
-          .apexcharts-series[data\:realIndex="0"], .apexcharts-legend-series[rel="1"] { --ge-c: var(--ge-0); }
-          .apexcharts-series[data\:realIndex="1"], .apexcharts-legend-series[rel="2"] { --ge-c: var(--ge-1); }
-          .apexcharts-series[data\:realIndex="2"], .apexcharts-legend-series[rel="3"] { --ge-c: var(--ge-2); }
-          .apexcharts-series[data\:realIndex="3"], .apexcharts-legend-series[rel="4"] { --ge-c: var(--ge-3); }
-          .apexcharts-bar-area { fill: var(--ge-c); stroke: var(--ge-c); }
-          .apexcharts-marker { fill: var(--ge-c); }
-          .apexcharts-xaxis-label, .apexcharts-yaxis-label { fill: var(--nachtblau-text-sekundaer, #8794a5); }
-          .apexcharts-gridline { stroke: var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)); }
-          .apexcharts-tooltip, .apexcharts-xaxistooltip, .apexcharts-yaxistooltip { background: var(--nachtblau-flaeche-erhoeht, #222b3c) !important; color: var(--nachtblau-text, #f2f5f8) !important; border: 1px solid var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; }
-          .apexcharts-tooltip { box-shadow: 0 8px 20px -10px var(--nachtblau-schatten, rgba(0, 0, 0, 0.7)) !important; font-size: 12px !important; }
-          .apexcharts-tooltip-title { background: var(--nachtblau-unterkachel, rgba(255, 255, 255, 0.028)) !important; border-bottom: 1px solid var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; font-size: 12px !important; padding: 4px 10px !important; margin-bottom: 2px !important; }
-          .apexcharts-tooltip-series-group.apexcharts-active, .apexcharts-tooltip-series-group:last-child { padding-bottom: 0 !important; }
-          .apexcharts-tooltip-y-group { padding: 2px 0 !important; }
-          .apexcharts-tooltip-marker { width: 12px !important; height: 12px !important; font-size: 13px !important; }
-          .apexcharts-tooltip-series-group-0 .apexcharts-tooltip-marker { color: var(--ge-0) !important; }
-          .apexcharts-tooltip-series-group-1 .apexcharts-tooltip-marker { color: var(--ge-1) !important; }
-          .apexcharts-tooltip-series-group-2 .apexcharts-tooltip-marker { color: var(--ge-2) !important; }
-          .apexcharts-tooltip-series-group-3 .apexcharts-tooltip-marker { color: var(--ge-3) !important; }
-      graph_span: 6d
-      header:
-        show: false
-      series:
-      - type: column
-        entity: input_number.iphone_2_nacht_tief
-        name: Tief
-        color: '#b399d4'
-        opacity: 1
-        stack_group: tag
-        show:
-          legend_value: false
-        data_generator: &nacht_gen |
-          // Ein Tag zeigt den Helferwert vom Tagesende, wenn das Ende der Nacht
-          // (input_datetime.iphone_2_nacht_ende, Zustand "JJJJ-MM-TT hh:mm:ss") an diesem Tag liegt;
-          // sonst leer (Nacht ohne Uhr: die Helfer behalten die Vornacht). Siehe Kopf.
-          // start liegt bei Zeitumstellung 1 h neben 0 Uhr (span.offset rechnet feste 24 h) -> +12 h, dann Tagesbeginn.
-          const ende='input_datetime.iphone_2_nacht_ende';
-          const t0=moment(start).add(12,'hour').startOf('day'), heute=moment().startOf('day');
-          const h=await hass.callWS({type:'history/history_during_period',start_time:t0.toISOString(),end_time:new Date().toISOString(),entity_ids:[entity.entity_id,ende],minimal_response:true,no_attributes:true,significant_changes_only:false});
-          // letzter gueltiger Zustand bis Zeitpunkt t (unavailable/unknown ueberspringen)
-          const at=(id,t)=>{ let v=null; for(const p of (h[id]||[])){ if(p.lu*1000>t) break; if(p.s!=='unknown'&&p.s!=='unavailable') v=p.s; } return v; };
-          const out=[];
-          for(const d=t0.clone(); !d.isAfter(heute); d.add(1,'day')){
-            const e=Math.min(d.clone().endOf('day').valueOf(),Date.now());
-            const en=at(ende,e);
-            const v=parseFloat(at(entity.entity_id,e));
-            const passt=!!en&&en.slice(0,10)===d.format('YYYY-MM-DD');
-            out.push([d.valueOf(), passt&&!isNaN(v) ? v/60 : null]);
-          }
-          return out;
-        unit: h
-      - type: column
-        entity: input_number.iphone_2_nacht_leicht
-        name: Leicht
-        color: '#7fb3d5'
-        opacity: 1
-        stack_group: tag
-        show:
-          legend_value: false
-        data_generator: *nacht_gen
-        unit: h
-      - type: column
-        entity: input_number.iphone_2_nacht_rem
-        name: REM
-        color: '#77d4d0'
-        opacity: 1
-        stack_group: tag
-        show:
-          legend_value: false
-        data_generator: *nacht_gen
-        unit: h
-      - type: column
-        entity: input_number.iphone_2_nacht_wach
-        name: Wach
-        color: '#e6b566'
-        opacity: 1
-        stack_group: tag
-        show:
-          legend_value: false
-        data_generator: *nacht_gen
-        unit: h
-      # 7 Naechte, die Achse reicht vom ersten bis zum heutigen Tag 0 Uhr (Saeulen stehen auf 0 Uhr)
-      span:
-        start: day
-        offset: -6d
-      stacked: true
+          ha-card { background: none !important; border: none !important; box-shadow: none !important; }
+          /* Farben je Modus: Plotly zeichnet beim Themewechsel nicht neu.
+             Linien tragen ihre uid als Klasse (trace<uid>), Balken nach Reihenfolge;
+             Legende und Tooltip-Liste nach Reihenfolge. */
+          .barlayer .trace:nth-child(1) path, .legend .traces:nth-child(1) .legendpoints path { fill: var(--nachtblau-violett, #b399d4) !important; }
+          .barlayer .trace:nth-child(2) path, .legend .traces:nth-child(2) .legendpoints path { fill: var(--nachtblau-blau, #7fb3d5) !important; }
+          .barlayer .trace:nth-child(3) path, .legend .traces:nth-child(3) .legendpoints path { fill: var(--nachtblau-tuerkis-hell, #77d4d0) !important; }
+          .barlayer .trace:nth-child(4) path, .legend .traces:nth-child(4) .legendpoints path { fill: var(--nachtblau-amber, #e6b566) !important; }
+          .xtick text, .ytick text, .legendtext { fill: var(--nachtblau-text-sekundaer, #8794a5) !important; }
+          .gridlayer path { stroke: var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; }
+          .hoverlayer .legend rect.bg, .hoverlayer .hovertext path { fill: var(--nachtblau-flaeche-erhoeht, #222b3c) !important; stroke: var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; }
+          .hoverlayer text { fill: var(--nachtblau-text, #f2f5f8) !important; }
+          .spikeline { stroke: var(--nachtblau-text-sekundaer, #8794a5) !important; stroke-width: 1px !important; stroke-dasharray: 3px, 3px !important; }
   - type: vertical-stack
     visibility: *nur_person
     card_mod: *huelle

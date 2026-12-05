@@ -4,7 +4,7 @@
 # Art:           karte
 # Bereich:       netzwerk
 # Status:        aktiv
-# Karten:        apexcharts-card, button-card, card-mod
+# Karten:        button-card, card-mod, plotly-graph
 # Templates:     keine
 # Einfuegen:     Karte hinzufuegen -> Manuell
 # Platzhalter:   keine
@@ -33,12 +33,13 @@
 # (Raten rx/tx). Welche Leitung er bei aktivem Policy-Routing misst, ist nicht
 # dokumentiert; der Titel nennt deshalb das Gateway, keine Leitung.
 #
-# Farben: apexcharts-card zeichnet bei einem Wechsel zwischen hell und dunkel
+# Farben: plotly-graph zeichnet bei einem Wechsel zwischen hell und dunkel
 # nicht neu. Linien, Flaeche, Achsen und Gitter faerbt deshalb das
 # card_mod-CSS der Diagrammkarte mit var(--nachtblau-...); die Farben unter
-# series und apex_config gelten nur ohne dieses CSS. Den Verlauf der
-# Download-Flaeche faerbt das CSS ueber die Stopps des einzigen
-# linearGradient im Diagramm.
+# entities und layout gelten nur ohne dieses CSS. Den Verlauf der
+# Download-Flaeche (fillgradient) faerbt das CSS ueber die Stopps des
+# linearGradient, dessen id auf "scatterfill-nb0" endet (uid der Serie);
+# die Deckkraft der Stopps (0,28 oben, 0,02 unten) bleibt.
 #
 # ┌────────────── ENTITÄTEN PRÜFEN ───────────────────────────────────────────┐
 # │ Alle unifi_wan_*-IDs legt "UniFi WAN" an; sie enthalten Host und Site der │
@@ -46,7 +47,7 @@
 # │ einer WAN-Leitung. Den automatischen Speedtest der Integration aus lassen. │
 # └───────────────────────────────────────────────────────────────────────────┘
 #
-# Voraussetzung: custom:button-card + custom:apexcharts-card + card-mod (HACS),
+# Voraussetzung: custom:button-card + custom:plotly-graph + card-mod (HACS),
 #                Integration "UniFi WAN" (HACS, benutzerdefiniertes Repository).
 type: vertical-stack
 card_mod:
@@ -121,100 +122,103 @@ cards:
           - align-self: center
 
   # ---------------------------- Verlauf ----------------------------
-  - type: custom:apexcharts-card
-    graph_span: 3h
-    header:
-      show: false
-    apex_config:
-      chart:
-        background: transparent
-        fontFamily: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif
-        foreColor: '#8794a5'
-        height: 150
-        toolbar:
-          show: false
-      dataLabels:
-        enabled: false
-      grid:
-        borderColor: rgba(255,255,255,0.06)
-        strokeDashArray: 3
-        padding:
-          left: 0
-          right: 4
-      legend:
-        show: false
-      stroke:
-        curve: smooth
-        width: 2
-      # Verlauf nur fuer die Download-Flaeche. Mit einem Typ fuer alle Serien
-      # bekam auch die Upload-Linie den Verlauf (0,28 -> 0,02) und war kaum
-      # zu sehen.
-      fill:
-        type: [gradient, solid]
-        gradient:
-          shadeIntensity: 0
-          opacityFrom: 0.28
-          opacityTo: 0.02
-      tooltip:
-        theme: dark
-        x:
-          format: HH:mm
-      xaxis:
-        labels:
-          format: HH:mm
-    card_mod:
-      style: |
-        ha-card {
-          background: none !important;
-          border: none !important;
-          box-shadow: none !important;
-        }
-        /* Farben je Modus, siehe Kopfkommentar: 0 Download, 1 Upload */
-        .apexcharts-series[data\:realIndex="0"] { --nw-c: var(--nachtblau-gruen, #a6d49e); }
-        .apexcharts-series[data\:realIndex="1"] { --nw-c: var(--nachtblau-amber, #e6b566); }
-        .apexcharts-area[fill="none"], .apexcharts-line { stroke: var(--nw-c); }
-        .apexcharts-series .apexcharts-marker { fill: var(--nw-c); }
-        /* einziger Verlauf im Diagramm: Download-Flaeche, Deckkraft wie ApexCharts (Farbe 0,28 x Stopp 0,28) */
-        .apexcharts-svg defs linearGradient stop { stop-color: color-mix(in srgb, var(--nachtblau-gruen, #a6d49e) 2%, transparent); }
-        .apexcharts-svg defs linearGradient stop[offset="0"] { stop-color: color-mix(in srgb, var(--nachtblau-gruen, #a6d49e) 28%, transparent); }
-        .apexcharts-xaxis-label, .apexcharts-yaxis-label { fill: var(--nachtblau-text-sekundaer, #8794a5); }
-        .apexcharts-gridline { stroke: var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)); }
-        /* Tooltips folgen dem Modus wie Popups (erhoehte Flaeche); ApexCharts faerbt sie sonst fest dunkel (tooltip.theme) */
-        .apexcharts-tooltip, .apexcharts-xaxistooltip, .apexcharts-yaxistooltip { background: var(--nachtblau-flaeche-erhoeht, #222b3c) !important; color: var(--nachtblau-text, #f2f5f8) !important; border: 1px solid var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; }
-        .apexcharts-tooltip { box-shadow: 0 8px 20px -10px var(--nachtblau-schatten, rgba(0, 0, 0, 0.7)) !important; }
-        .apexcharts-tooltip-title { background: var(--nachtblau-unterkachel, rgba(255, 255, 255, 0.028)) !important; border-bottom: 1px solid var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; }
-        .apexcharts-xaxistooltip-bottom::before { border-bottom-color: var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; }
-        .apexcharts-xaxistooltip-bottom::after { border-bottom-color: var(--nachtblau-flaeche-erhoeht, #222b3c) !important; }
-        .apexcharts-xaxistooltip-top::before { border-top-color: var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; }
-        .apexcharts-xaxistooltip-top::after { border-top-color: var(--nachtblau-flaeche-erhoeht, #222b3c) !important; }
-        /* Punkt im Tooltip: Serienfarbe des Modus statt der dunklen aus series */
-        .apexcharts-tooltip-series-group-0 .apexcharts-tooltip-marker { color: var(--nachtblau-gruen, #a6d49e) !important; }
-        .apexcharts-tooltip-series-group-1 .apexcharts-tooltip-marker { color: var(--nachtblau-amber, #e6b566) !important; }
-    yaxis:
-      - min: 0
-        decimals: 0
-        apex_config:
-          forceNiceScale: true
-          tickAmount: 3
-    series:
+  - type: custom:plotly-graph
+    hours_to_show: 3h
+    refresh_interval: auto
+    ha_theme: false
+    extended_touch_support: false
+    config:
+      displayModeBar: false
+      scrollZoom: false
+      doubleClick: false
+    defaults:
+      entity:
+        yaxis: y
+        unit_of_measurement: Mbit/s
+    entities:
       - entity: sensor.unifi_wan_192_168_1_1_default_unifi_wan_download
         name: Download
-        type: area
-        color: '#a6d49e'
-        unit: Mbit/s
-        float_precision: 1
-        statistics:
-          type: mean
-          period: 5minute
+        uid: nb0
+        line:
+          color: '#a6d49e'
+          width: 2
+          shape: spline
+          smoothing: 0.6
+        statistic: mean
+        period: 5minute
+        fill: tozeroy
+        fillgradient:
+          type: vertical
+          colorscale:
+            - - 0
+              - rgba(166, 212, 158, 0.02)
+            - - 1
+              - rgba(166, 212, 158, 0.28)
+        hovertemplate: '%{y:.1f} Mbit/s'
       - entity: sensor.unifi_wan_192_168_1_1_default_unifi_wan_upload
         name: Upload
-        type: line
-        color: '#e6b566'
-        unit: Mbit/s
-        float_precision: 1
-        statistics:
-          type: mean
-          period: 5minute
+        uid: nb1
+        line:
+          color: '#e6b566'
+          width: 2
+          shape: spline
+          smoothing: 0.6
+        statistic: mean
+        period: 5minute
+        hovertemplate: '%{y:.1f} Mbit/s'
+    layout:
+      height: 150
+      dragmode: false
+      separators: ',.'
+      margin:
+        l: 26
+        r: 6
+        t: 6
+        b: 22
+      paper_bgcolor: rgba(0, 0, 0, 0)
+      plot_bgcolor: rgba(0, 0, 0, 0)
+      font:
+        family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif
+        size: 11
+        color: '#8794a5'
+      showlegend: false
+      hovermode: x unified
+      hoverlabel:
+        bgcolor: '#222b3c'
+        bordercolor: rgba(255, 255, 255, 0.06)
+        font:
+          color: '#f2f5f8'
+          size: 12
+      xaxis:
+        fixedrange: true
+        showgrid: false
+        automargin: true
+        tickformat: '%H:%M'
+        hoverformat: '%H:%M'
+      yaxis:
+        fixedrange: true
+        title:
+          text: ''
+        gridcolor: rgba(255, 255, 255, 0.06)
+        griddash: dot
+        zeroline: false
+        nticks: 4
+        ticksuffix: ' '
+        rangemode: tozero
+    card_mod:
+      style: |
+        ha-card { background: none !important; border: none !important; box-shadow: none !important; }
+        /* Farben je Modus: Plotly zeichnet beim Themewechsel nicht neu.
+           Linien tragen ihre uid als Klasse (trace<uid>), Balken nach Reihenfolge;
+           Legende und Tooltip-Liste nach Reihenfolge. */
+        .tracenb0 .js-line { stroke: var(--nachtblau-gruen, #a6d49e) !important; }
+        linearGradient[id$="scatterfill-nb0"] stop { stop-color: var(--nachtblau-gruen, #a6d49e) !important; }
+        .tracenb1 .js-line { stroke: var(--nachtblau-amber, #e6b566) !important; }
+        .xtick text, .ytick text, .legendtext { fill: var(--nachtblau-text-sekundaer, #8794a5) !important; }
+        .gridlayer path { stroke: var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; }
+        .hoverlayer .legend rect.bg, .hoverlayer .hovertext path { fill: var(--nachtblau-flaeche-erhoeht, #222b3c) !important; stroke: var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; }
+        .hoverlayer text { fill: var(--nachtblau-text, #f2f5f8) !important; }
+        .spikeline { stroke: var(--nachtblau-text-sekundaer, #8794a5) !important; stroke-width: 1px !important; stroke-dasharray: 3px, 3px !important; }
 
   # ---------------------------- Leitungen ----------------------------
   - type: custom:button-card

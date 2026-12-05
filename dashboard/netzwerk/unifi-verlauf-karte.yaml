@@ -4,7 +4,7 @@
 # Art:           karte
 # Bereich:       netzwerk
 # Status:        aktiv
-# Karten:        apexcharts-card, button-card, card-mod, expander-card,
+# Karten:        button-card, card-mod, expander-card, plotly-graph,
 #                uptime-card
 # Templates:     keine
 # Einfuegen:     Karte hinzufuegen -> Manuell
@@ -29,7 +29,7 @@
 # └───────────────────────────────────────────────────────────────────────────┘
 #
 # Voraussetzung: custom:expander-card + custom:button-card + custom:uptime-card
-#                + custom:apexcharts-card + card-mod (HACS).
+#                + custom:plotly-graph + card-mod (HACS).
 type: custom:expander-card
 expanded: false
 clear: false
@@ -124,43 +124,90 @@ cards:
         .footer-text::after { visibility: visible; position: absolute; top: 0; white-space: nowrap; }
         .footer-text:first-child::after { content: 'vor 7 Tagen'; left: 0; }
         .footer-text:last-child::after { content: 'jetzt'; right: 0; }
-  - type: custom:apexcharts-card
-    graph_span: 24h
-    header:
-      show: true
-      title: Latenz der Leitungen
-      show_states: false
-    apex_config:
-      chart:
-        background: transparent
-        fontFamily: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif
-        foreColor: '#8794a5'
-        height: 150
-        toolbar:
-          show: false
-      dataLabels:
-        enabled: false
-      grid:
-        borderColor: rgba(255,255,255,0.06)
-        strokeDashArray: 3
+  - type: custom:plotly-graph
+    title: Latenz der Leitungen
+    hours_to_show: 24h
+    refresh_interval: auto
+    ha_theme: false
+    extended_touch_support: false
+    config:
+      displayModeBar: false
+      scrollZoom: false
+      doubleClick: false
+    defaults:
+      entity:
+        yaxis: y
+        unit_of_measurement: ms
+    entities:
+      - entity: sensor.dream_machine_special_edition_cloudflare_wan2_latency
+        name: Glasfaser
+        uid: nb0
+        line:
+          color: '#a6d49e'
+          width: 2
+          shape: spline
+          smoothing: 0.6
+        statistic: mean
+        period: 5minute
+        hovertemplate: '%{y:.0f} ms'
+      - entity: sensor.dream_machine_special_edition_cloudflare_wan_latency
+        name: VDSL
+        uid: nb1
+        line:
+          color: '#7fb3d5'
+          width: 2
+          shape: spline
+          smoothing: 0.6
+        statistic: mean
+        period: 5minute
+        hovertemplate: '%{y:.0f} ms'
+    layout:
+      height: 170
+      dragmode: false
+      separators: ',.'
+      margin:
+        l: 26
+        r: 6
+        t: 6
+        b: 22
+      paper_bgcolor: rgba(0, 0, 0, 0)
+      plot_bgcolor: rgba(0, 0, 0, 0)
+      font:
+        family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif
+        size: 11
+        color: '#8794a5'
+      showlegend: true
+      hovermode: x unified
+      hoverlabel:
+        bgcolor: '#222b3c'
+        bordercolor: rgba(255, 255, 255, 0.06)
+        font:
+          color: '#f2f5f8'
+          size: 12
       legend:
-        show: true
-        fontSize: 11px
-        labels:
-          colors: '#8794a5'
-        markers:
-          size: 5
-          strokeWidth: 0
-      stroke:
-        curve: smooth
-        width: 2
-      tooltip:
-        theme: dark
-        x:
-          format: HH:mm
+        orientation: h
+        x: 0.5
+        xanchor: center
+        y: -0.14
+        yanchor: top
+        font:
+          size: 11
       xaxis:
-        labels:
-          format: HH:mm
+        fixedrange: true
+        showgrid: false
+        automargin: true
+        tickformat: '%H:%M'
+        hoverformat: '%H:%M'
+      yaxis:
+        fixedrange: true
+        title:
+          text: ''
+        gridcolor: rgba(255, 255, 255, 0.06)
+        griddash: dot
+        zeroline: false
+        nticks: 4
+        ticksuffix: ' '
+        rangemode: tozero
     card_mod:
       style: |
         ha-card {
@@ -168,54 +215,20 @@ cards:
           border: 1px solid var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important;
           border-radius: 16px !important;
           box-shadow: none !important;
+          padding: 0 4px 2px !important;
           margin-top: 8px !important;
         }
-        /* apexcharts-card 2.2.3 hat kein .card-header: Kopf ist #header, Titel #header__title */
-        #header { padding: 10px 12px 0 !important; }
-        #header__title { font-size: 13px !important; color: var(--nachtblau-label, #b4c0cf) !important; }
-        /* ApexCharts 5.3.3: Legendentext liegt sonst ueber dem Farbpunkt */
-        .apexcharts-legend-text { margin-left: 0 !important; padding-left: 6px !important; }
-        /* Farben je Modus (apexcharts-card zeichnet beim Wechsel nicht neu):
-           Serien nach Index, Legende nach rel = Index + 1 */
-        .apexcharts-series[data\:realIndex="0"], .apexcharts-legend-series[rel="1"] { --nw-c: var(--nachtblau-gruen, #a6d49e); }
-        .apexcharts-series[data\:realIndex="1"], .apexcharts-legend-series[rel="2"] { --nw-c: var(--nachtblau-blau, #7fb3d5); }
-        .apexcharts-line { stroke: var(--nw-c); }
-        .apexcharts-marker { fill: var(--nw-c); }
-        .apexcharts-xaxis-label, .apexcharts-yaxis-label { fill: var(--nachtblau-text-sekundaer, #8794a5); }
-        .apexcharts-legend-text { color: var(--nachtblau-text-sekundaer, #8794a5) !important; }
-        .apexcharts-gridline { stroke: var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)); }
-        /* Tooltips folgen dem Modus wie Popups (erhoehte Flaeche); ApexCharts faerbt sie sonst fest dunkel (tooltip.theme) */
-        .apexcharts-tooltip, .apexcharts-xaxistooltip, .apexcharts-yaxistooltip { background: var(--nachtblau-flaeche-erhoeht, #222b3c) !important; color: var(--nachtblau-text, #f2f5f8) !important; border: 1px solid var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; }
-        .apexcharts-tooltip { box-shadow: 0 8px 20px -10px var(--nachtblau-schatten, rgba(0, 0, 0, 0.7)) !important; }
-        .apexcharts-tooltip-title { background: var(--nachtblau-unterkachel, rgba(255, 255, 255, 0.028)) !important; border-bottom: 1px solid var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; }
-        .apexcharts-xaxistooltip-bottom::before { border-bottom-color: var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; }
-        .apexcharts-xaxistooltip-bottom::after { border-bottom-color: var(--nachtblau-flaeche-erhoeht, #222b3c) !important; }
-        .apexcharts-xaxistooltip-top::before { border-top-color: var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; }
-        .apexcharts-xaxistooltip-top::after { border-top-color: var(--nachtblau-flaeche-erhoeht, #222b3c) !important; }
-        /* Punkt im Tooltip: Serienfarbe des Modus statt der dunklen aus series */
-        .apexcharts-tooltip-series-group-0 .apexcharts-tooltip-marker { color: var(--nachtblau-gruen, #a6d49e) !important; }
-        .apexcharts-tooltip-series-group-1 .apexcharts-tooltip-marker { color: var(--nachtblau-blau, #7fb3d5) !important; }
-    yaxis:
-      - min: 0
-        decimals: 0
-        apex_config:
-          forceNiceScale: true
-          tickAmount: 3
-    series:
-      - entity: sensor.dream_machine_special_edition_cloudflare_wan2_latency
-        name: Glasfaser
-        color: '#a6d49e'
-        unit: ms
-        statistics:
-          type: mean
-          period: 5minute
-      - entity: sensor.dream_machine_special_edition_cloudflare_wan_latency
-        name: VDSL
-        color: '#7fb3d5'
-        unit: ms
-        statistics:
-          type: mean
-          period: 5minute
+        #title { padding: 10px 8px 0 !important; font-size: 13px !important; font-weight: 400 !important; text-align: left !important; color: var(--nachtblau-label, #b4c0cf) !important; background: none !important; }
+        /* Farben je Modus: Plotly zeichnet beim Themewechsel nicht neu.
+           Linien tragen ihre uid als Klasse (trace<uid>), Balken nach Reihenfolge;
+           Legende und Tooltip-Liste nach Reihenfolge. */
+        .tracenb0 .js-line, .legend .traces:nth-child(1) .js-line { stroke: var(--nachtblau-gruen, #a6d49e) !important; }
+        .tracenb1 .js-line, .legend .traces:nth-child(2) .js-line { stroke: var(--nachtblau-blau, #7fb3d5) !important; }
+        .xtick text, .ytick text, .legendtext { fill: var(--nachtblau-text-sekundaer, #8794a5) !important; }
+        .gridlayer path { stroke: var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; }
+        .hoverlayer .legend rect.bg, .hoverlayer .hovertext path { fill: var(--nachtblau-flaeche-erhoeht, #222b3c) !important; stroke: var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; }
+        .hoverlayer text { fill: var(--nachtblau-text, #f2f5f8) !important; }
+        .spikeline { stroke: var(--nachtblau-text-sekundaer, #8794a5) !important; stroke-width: 1px !important; stroke-dasharray: 3px, 3px !important; }
 card_mod:
   style: |
     ha-card {
