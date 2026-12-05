@@ -30,7 +30,9 @@
  *
  * Gemessen (plotly-graph 4.0.2, 402 px, Touch-Emulation): Tooltip nach 2 s
  * noch sichtbar (vorher nach 30 ms weg), Seitenscroll bei feinem Wischen ueber
- * dem Diagramm 106 bis 108 px (vorher 105 bis 107 px).
+ * dem Diagramm 106 bis 108 px (vorher 105 bis 107 px). Auf einem echten
+ * iPhone (Companion-App) bestaetigt: Tooltip bleibt stehen (05.12.2026).
+ * Android noch nicht auf einem Geraet geprueft.
  *
  * Voraussetzung: plotly-graph (HACS) ab 4.0.
  */
