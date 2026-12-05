@@ -25,13 +25,14 @@
 #                                Sendung melden); steuert zusammen mit
 #                                sensor.parcel_aggregator_awaiting_pickup die
 #                                Sichtbarkeit der Home-Karte (pakete-karte.yaml)
-#   sensor.pakete_amazon_stopps  Stopps des Fahrers bis zur Zustellung je
-#                                Amazon-Sendung in Zustellung (nur Amazons
-#                                eigene Flotte, Stand der letzten Abfrage,
-#                                alle 15 Minuten); Zustand: Zahl solcher
-#                                Sendungen, Attribut stopps: {Nummer: Stopps}.
-#                                Liest pakete-templates.yaml fuer "noch 3
-#                                Stopps"
+#   sensor.pakete_stopps         Stopps des Fahrers bis zur Zustellung je
+#                                Sendung in Zustellung, von Amazon (nur die
+#                                eigene Flotte) und DHL (ab 2.1.0, nur
+#                                Deutschland mit Live-Tracking); Stand der
+#                                letzten Abfrage. Zustand: Zahl solcher
+#                                Sendungen, Attribut stopps: {Nummer: {n,
+#                                mindestens, naechster, dienst}}. Liest
+#                                pakete-templates.yaml fuer "noch 3 Stopps"
 #   sensor.pakete_amazon_fotos   Zustellfoto je zugestellter Amazon-Sendung
 #                                (nur Amazons eigene Flotte); Zustand: Zahl
 #                                der Fotos, Attribut fotos: {Nummer:
@@ -51,16 +52,23 @@
 #                                Adresse mit PLZ bekannt ist (bei DHL aus dem
 #                                Verlauf); alle Meldungen nennen den Inhalt,
 #                                falls bekannt, in einer zweiten Zeile
-#   automation "Pakete: Amazon-Fahrer fast da"
-#                                meldet je Amazon-Sendung einmal, sobald der
-#                                Fahrer nur noch schwelle (3) Stopps oder
-#                                weniger vor ihr hat; liest
-#                                sensor.pakete_amazon_stopps
+#   automation "Pakete: Fahrer fast da"
+#                                meldet je Sendung (Amazon, DHL) einmal,
+#                                sobald der Fahrer nur noch schwelle (3)
+#                                Stopps oder weniger vor ihr hat oder sie der
+#                                naechste Stopp ist; liest sensor.pakete_stopps
 #   automation "Pakete: Amazon-Zustellfoto"
 #                                meldet eine Amazon-Zustellung mit Foto der
 #                                eigenen Flotte, das Foto als Bild der
 #                                Meldung; ueber das Ereignis
 #                                amazon_orders_parcel_delivered
+#
+# Abgeloest am 05.12.2026 (DHL 2.1.0): sensor.pakete_amazon_stopps durch
+# sensor.pakete_stopps und die Automation "Pakete: Amazon-Fahrer fast da" (id
+# pakete_amazon_stopps) durch "Pakete: Fahrer fast da" (id
+# pakete_fahrer_fast_da). Wer die alte Fassung eingebunden hatte: nach dem
+# Neuladen beide alten Eintraege unter Einstellungen -> Entitaeten loeschen
+# (sie stehen dort als "nicht mehr bereitgestellt").
 #
 # Aktionen und Felder aus den READMEs der Integrationen (Stand 23.11.2026,
 # DHL, Hermes, UPS 2.0.0, GLS 2.0.1); contents ist ueberall optional:
@@ -79,6 +87,9 @@
 #            zweiten DHL-Eintrag anlegen: dhl.track_parcel funktioniert auch
 #            auf dem Konto, und die Uebergabe von Amazon an DHL scheitert,
 #            wenn mehrere DHL-Eintraege zur Wahl stehen (README ha-amazon).
+#            Optional unter "Konfigurieren": "Zusteller auf der Karte
+#            verfolgen" (ab 2.1.0, nur Deutschland). Dann kommen die Stopps
+#            alle 2 statt alle 15 Minuten; die Stopps selbst gibt es auch ohne.
 #   DPD      Land Deutschland, E-Mail und Passwort von myDPD
 #   Hermes   "Hermes account" UND "Tracking codes" (Nummern-Hub fuer das
 #            Formular)
@@ -110,8 +121,8 @@
 # Den Sensor "Pakete in Zustellung" kann man stattdessen auch in der UI
 # anlegen (Einstellungen -> Geraete & Dienste -> Helfer -> Template ->
 # Template-Sensor, Zustand wie unten); dann ihn hier weglassen. "Pakete
-# Amazon Stopps" und "Pakete Amazon Fotos" brauchen YAML, weil der
-# UI-Helfer keine Attribute kennt.
+# Stopps" und "Pakete Amazon Fotos" brauchen YAML, weil der UI-Helfer keine
+# Attribute kennt.
 #
 # Ohne Paket: Skript und Automation einzeln einfuegen (Neues Skript bzw. Neue
 # Automation -> Drei-Punkte-Menue -> In YAML bearbeiten). Einzufuegen ist beim
@@ -155,36 +166,55 @@ template:
              | map('replace', ' ', '') | map('upper') | unique | list | count %}
           {{ mit + (p | rejectattr('barcode') | list | count) }}
 
-      # Stopps bis zur Zustellung bei Amazons eigener Flotte. Amazon traegt
-      # sie nur in raw.stops_away, das der Aggregator weglaesst; gelesen wird
-      # die Paketliste der Amazon-Sensoren, gefunden ueber die Integration
-      # (keine Entity-ID noetig). Schluessel wie in pakete-templates.yaml
-      # (pk.schluessel): Sendungsnummer ohne Leerraum, gross geschrieben.
-      # Die Schleife steht in state und attributes, weil beide Templates
-      # getrennt gerendert werden.
-      - name: Pakete Amazon Stopps
-        unique_id: pakete_amazon_stopps
+      # Stopps bis zur Zustellung, je Sendungsnummer. Beide Dienste tragen
+      # sie nur in raw, das der Aggregator weglaesst; gelesen wird deshalb die
+      # Paketliste der Sensoren beider Integrationen (keine Entity-ID noetig).
+      #   Amazon (README ha-amazon "Stops away", ab 0.9.0): raw.stops_away,
+      #     nur eigene Flotte, 0 heisst "du bist der naechste Halt"
+      #   DHL (README ha-dhl "Stops away", ab 2.1.0): raw.stops_away und
+      #     raw.stops_away_is_minimum, nur Deutschland und nur, wenn DHL das
+      #     Live-Tracking freigibt (Paket im Konto, an den Kontoinhaber
+      #     adressiert). Genau erst fuer die letzten Stopps, sonst "mehr als
+      #     10/20/.../50" mit is_minimum true. 1 ist der naechste Stopp: so
+      #     setzt ha-dhl das Attribut next_stop am Tracker (Quelltext 2.1.0);
+      #     live gesehen sind laut Entwickler bisher nur "mehr als 20" und
+      #     "mehr als 10"
+      # Je Nummer: n (Zahl wie vom Dienst), mindestens ("mehr als n"),
+      # naechster (die Sendung ist der naechste Stopp), dienst (Integration).
+      # Schluessel wie in pakete-templates.yaml (pk.schluessel):
+      # Sendungsnummer ohne Leerraum, gross geschrieben. Die Schleife steht
+      # in state und attributes, weil beide Templates getrennt gerendert
+      # werden.
+      - name: Pakete Stopps
+        unique_id: pakete_stopps
         icon: mdi:map-marker-distance
         state: >-
           {%- set ns = namespace(m={}) %}
-          {%- for s in expand(integration_entities('amazon_orders') | select('match', 'sensor\.') | list) %}
-            {%- for p in (s.attributes.get('parcels') or []) if p.get('status') == 'out_for_delivery' and p.get('barcode') %}
-              {%- set n = (p.get('raw') or {}).get('stops_away') %}
-              {%- if n is number and n is not boolean %}
-                {%- set ns.m = dict(ns.m, **{(p.barcode | string | regex_replace('\s', '') | upper): n | int}) %}
-              {%- endif %}
+          {%- for dom in ['amazon_orders', 'dhl'] %}
+            {%- for s in expand(integration_entities(dom) | select('match', 'sensor\.') | list) %}
+              {%- for p in (s.attributes.get('parcels') or []) if p.get('status') == 'out_for_delivery' and p.get('barcode') %}
+                {%- set r = p.get('raw') or {} %}
+                {%- set n = r.get('stops_away') %}
+                {%- if n is number and n is not boolean and n >= 0 %}
+                  {%- set ns.m = dict(ns.m, **{(p.barcode | string | regex_replace('\s', '') | upper): 1}) %}
+                {%- endif %}
+              {%- endfor %}
             {%- endfor %}
           {%- endfor %}
           {{ ns.m | count }}
         attributes:
           stopps: >-
             {%- set ns = namespace(m={}) %}
-            {%- for s in expand(integration_entities('amazon_orders') | select('match', 'sensor\.') | list) %}
-              {%- for p in (s.attributes.get('parcels') or []) if p.get('status') == 'out_for_delivery' and p.get('barcode') %}
-                {%- set n = (p.get('raw') or {}).get('stops_away') %}
-                {%- if n is number and n is not boolean %}
-                  {%- set ns.m = dict(ns.m, **{(p.barcode | string | regex_replace('\s', '') | upper): n | int}) %}
-                {%- endif %}
+            {%- for dom in ['amazon_orders', 'dhl'] %}
+              {%- for s in expand(integration_entities(dom) | select('match', 'sensor\.') | list) %}
+                {%- for p in (s.attributes.get('parcels') or []) if p.get('status') == 'out_for_delivery' and p.get('barcode') %}
+                  {%- set r = p.get('raw') or {} %}
+                  {%- set n = r.get('stops_away') %}
+                  {%- if n is number and n is not boolean and n >= 0 %}
+                    {%- set mind = r.get('stops_away_is_minimum') is true %}
+                    {%- set ns.m = dict(ns.m, **{(p.barcode | string | regex_replace('\s', '') | upper): {'n': n | int, 'mindestens': mind, 'naechster': (n == 0) if dom == 'amazon_orders' else (n == 1 and not mind), 'dienst': dom}}) %}
+                  {%- endif %}
+                {%- endfor %}
               {%- endfor %}
             {%- endfor %}
             {{ ns.m }}
@@ -414,18 +444,20 @@ automation:
               {{- [{'action': 'URI', 'title': 'Karte und Öffnungszeiten', 'uri': 'https://maps.apple.com/?q=' ~ (ns.ort | urlencode)}] }}
               {%- else %}[]{% endif %}
 
-  - id: pakete_amazon_stopps
-    alias: "Pakete: Amazon-Fahrer fast da"
+  - id: pakete_fahrer_fast_da
+    alias: "Pakete: Fahrer fast da"
     description: >-
-      Pakete-View: meldet aufs Handy, sobald Amazons eigener Fahrer nur noch
-      wenige Stopps (Variable schwelle) vor einer Sendung hat, je Sendung
-      einmal. Quelle ist sensor.pakete_amazon_stopps; die Zahl ist so frisch
-      wie die letzte Amazon-Abfrage (alle 15 Minuten in Zustellung).
+      Pakete-View: meldet aufs Handy, sobald der Fahrer (Amazons eigene
+      Flotte oder DHL) nur noch wenige Stopps (Variable schwelle) vor einer
+      Sendung hat oder sie der naechste Stopp ist, je Sendung einmal. Quelle
+      ist sensor.pakete_stopps; die Zahl ist so frisch wie die letzte Abfrage
+      des Dienstes (Amazon alle 15 Minuten in Zustellung, DHL alle 15 oder,
+      mit der Option "Zusteller auf der Karte verfolgen", alle 2 Minuten).
     mode: queued
     max: 10
     triggers:
       - trigger: state
-        entity_id: sensor.pakete_amazon_stopps
+        entity_id: sensor.pakete_stopps
         attribute: stopps
     # Nach einem Neustart oder Neuladen der Templates fehlt der alte Zustand
     # (none oder unavailable); ohne diese Bedingung kaeme die Meldung erneut
@@ -439,15 +471,22 @@ automation:
     # Jede variables-Liste hat nur unabhaengige Schluessel: Home Assistant
     # speichert sie alphabetisch und rendert sie in dieser Reihenfolge
     actions:
-      # Sendungen, die die Schwelle gerade erreicht haben (vorher darueber
-      # oder noch nicht da); weitere Stopps darunter melden nichts mehr
+      # Sendungen, die gerade nah genug sind (vorher nicht oder noch nicht
+      # da); weitere Stopps darunter melden nichts mehr. Nah genug: naechster
+      # Stopp oder eine genaue Zahl bis schwelle. "Mehr als N" (DHL,
+      # mindestens) zaehlt nie, N ist dort mindestens 10. Die Zahl gilt wie
+      # vom Dienst gemeldet: DHL 3 ist nach der Regel von ha-dhl (1 = naechster
+      # Stopp) ein Stopp weniger als Amazon 3 (0 = naechster Stopp).
       - variables:
           neu: >-
             {%- set alt = trigger.from_state.attributes.get('stopps') or {} %}
             {%- set jetzt = trigger.to_state.attributes.get('stopps') or {} %}
             {%- set ns = namespace(l=[]) %}
-            {%- for k, n in jetzt.items() if n is number and n <= schwelle and not (alt.get(k) is number and alt.get(k) <= schwelle) %}
-              {%- set ns.l = ns.l + [k] %}
+            {%- for k, x in jetzt.items() if x is mapping and (x.get('naechster') or (not x.get('mindestens') and x.get('n') is number and x.get('n') <= schwelle)) %}
+              {%- set y = alt.get(k) %}
+              {%- if not (y is mapping and (y.get('naechster') or (not y.get('mindestens') and y.get('n') is number and y.get('n') <= schwelle))) %}
+                {%- set ns.l = ns.l + [k] %}
+              {%- endif %}
             {%- endfor %}
             {{ ns.l }}
       - condition: template
@@ -458,7 +497,7 @@ automation:
             # Name wie in "Pakete: Meldungen": Absender (falls bekannt) und
             # die ganze Sendungsnummer; Inhalt wie dort, gekuerzt
             - variables:
-                n: "{{ trigger.to_state.attributes.stopps[repeat.item] }}"
+                x: "{{ trigger.to_state.attributes.stopps[repeat.item] }}"
                 inhalt: >-
                   {%- set ns = namespace(c='') %}
                   {%- for p in (state_attr('sensor.parcel_aggregator_incoming_parcels', 'parcels') or []) if p.get('barcode') and (p.barcode | string | regex_replace('\s', '') | upper) == repeat.item %}
@@ -473,9 +512,9 @@ automation:
                   {{ [ns.s, repeat.item] | select | join(' · ') }}
             - action: notify.mobile_app_iphone
               data:
-                title: "Fahrer fast da · Amazon"
+                title: "Fahrer fast da · {{ {'amazon_orders': 'Amazon', 'dhl': 'DHL'}.get(x.dienst, x.dienst) }}"
                 message: >-
-                  {{ name }}: {{ 'du bist der nächste Stopp.' if n == 0 else 'noch 1 Stopp bis zu dir.' if n == 1 else 'noch ' ~ n ~ ' Stopps bis zu dir.' }}{{ '\nInhalt: ' ~ inhalt if inhalt }}
+                  {{ name }}: {{ 'du bist der nächste Stopp.' if x.naechster else 'noch 1 Stopp bis zu dir.' if x.n == 1 else 'noch ' ~ x.n ~ ' Stopps bis zu dir.' }}{{ '\nInhalt: ' ~ inhalt if inhalt }}
                 data:
                   url: /dashboard-home/pakete
                   clickAction: /dashboard-home/pakete
