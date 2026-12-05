@@ -86,6 +86,9 @@ Dazu:
 - **`unifi-netzplan-card.js`** für den UniFi-Netzplan; die Karte liegt im
   Repo und wird als Dashboard-Ressource eingebunden, nicht über HACS
   ([Installation](#installation), Schritt 5)
+- **`plotly-tipp.js`** für die plotly-graph-Diagramme: hält den Tooltip
+  nach einem Tipp auf dem Handy stehen; ebenfalls Dashboard-Ressource
+  ([Installation](#installation), Schritt 5)
 - **Icon-Sets** für die Navigation sowie einzelne Icons in den Licht-,
   Garten-, Klima- und Homematic-Dateien:
   - `phu:` aus [Custom brand icons](https://github.com/elax46/custom-brand-icons)
@@ -238,7 +241,8 @@ Kopfblock. Die Zeile `Einfuegen` nennt, wohin die Datei gehört.
      `/config/www/unifi-netzplan-card.js` kopieren, dann Einstellungen →
      Dashboards → *Ressourcen* → Ressource hinzufügen: URL
      `/local/unifi-netzplan-card.js`, Typ *JavaScript-Modul*. Danach
-     `unifi-netzplan-karte.yaml` als Karte einfügen. Vor Home Assistant
+     `unifi-netzplan-karte.yaml` als Karte einfügen. `plotly-tipp.js`
+     genauso als `/local/plotly-tipp.js` einbinden. Vor Home Assistant
      2026.6 sind die Ressourcen nur mit dem *Erweiterten Modus* im
      Benutzerprofil sichtbar; seit 2026.6 gibt es den Modus nicht mehr.
 6. **Prüfen:** Unter Einstellungen → Werkzeuge → Zustände stichprobenartig
@@ -532,7 +536,7 @@ erzeugt `ci/gen_index.py` aus den Kopfblöcken der Dateien.
 <!-- index:start -->
 | Bereich | Aktuelle Dateien | `archiv/` | `entwuerfe/` |
 |---|---|---|---|
-| [`allgemein/`](dashboard/allgemein/) | `nachtblau-theme-konfig.yaml`, `navbar-karte.yaml`, `navigation-templates.yaml`, `top-navigation-karte.yaml`, `welcome-banner-karte.yaml` | – | `banner-hell.html`, `home-kacheln.html`, `more-menue.html` |
+| [`allgemein/`](dashboard/allgemein/) | `nachtblau-theme-konfig.yaml`, `navbar-karte.yaml`, `navigation-templates.yaml`, `plotly-tipp.js`, `top-navigation-karte.yaml`, `welcome-banner-karte.yaml` | – | `banner-hell.html`, `home-kacheln.html`, `more-menue.html` |
 | [`energie/`](dashboard/energie/) | `energie-monatsbilanz-karte.yaml`, `energie-prognose-karte.yaml`, `energie-tagesbilanz-karte.yaml`, `energie-templates.yaml`, `energie-verbraucher-karte.yaml`, `energie-zaehler-karte.yaml` | `energie-autarkie-karte.yaml`, `energie-diagramme-karte.yaml`, `energie-flow-karte.yaml`, `energie-flow-leiste-karte.yaml`, `energie-pv-karte.yaml`, `energie-solarbank-pv-karte.yaml`, `energie-verbrauch-uebersicht-karte.yaml`, `gas-wasser-karte.yaml` | `energiefluss.html` |
 | [`klima/`](dashboard/klima/) | `heizung-templates.yaml`, `meteoalarm-karte.yaml`, `pollenflug-karte-v2.yaml`, `temperaturen-karte-v2.yaml`, `thermostate-karte-v3.yaml`, `warnlage-meldungen-konfig.yaml`, `warnlage-templates.yaml`, `wetter-karte-v2.yaml`, `wetter-templates.yaml`, `wetter-view.yaml` | `pollenflug-karte.yaml`, `temperaturen-karte.yaml`, `thermostate-karte-v2.yaml`, `thermostate-karte.yaml`, `wetter-karte.yaml` | `home-pollen.html`, `pollen-kachel.html`, `warn-weitere.html`, `warnlage-kachel.html`, `warnung-animiert.html`, `wetter-animiert.html` |
 | [`licht/`](dashboard/licht/) | `fenster-karte.yaml`, `fenster-lichter-karte.yaml`, `haustuer-ereignis-karte.yaml`, `haustuer-lock-karte.yaml`, `hue-panel-karte.yaml`, `hue-panel-templates.yaml`, `lichter-glow-karte.yaml`, `lichter-mushroom-karte.yaml`, `lichter-raum-karte.yaml`, `lichter-reiter-karte.yaml`, `lichter-slider-karte.yaml`, `weihnachten-karte.yaml` | `fenster-lichter-uebersicht-karte.yaml` | – |

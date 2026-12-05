@@ -141,6 +141,13 @@ beim Namen: In der Temperaturliste blieben aus 62 px Platz 20 px.
   `config.displayModeBar: false`. Die Vorgaben der Karte (`pan`, Zoom per
   Wischen, Werkzeugleiste) fangen auf dem Handy das Scrollen ab bzw. legen
   sich über das Diagramm.
+- plotly-graph: Mit `dragmode: false` schließt Plotly den Tooltip auf dem
+  Handy direkt nach dem Tipp wieder (die Maus-Ersatzereignisse des Browsers
+  enden mit einem `mouseout` von der Plotfläche). Die Ressource
+  `dashboard/allgemein/plotly-tipp.js` unterdrückt sie bei einem Tipp, Wischen
+  und Scrollen bleiben unberührt. Nicht `dragmode: pan` als Abhilfe nehmen:
+  Dann scrollt ein Wischen über das Diagramm die Seite nicht mehr (gemessen
+  0 px statt 106 px).
 - plotly-graph: Die oberste Achsenbeschriftung blendet Plotly aus, wenn sie
   über den Rand ragt (bei `margin.t: 6` etwa „12“ auf der festen 0–12-Achse);
   bei fester Achse `margin.t` mindestens 10.
