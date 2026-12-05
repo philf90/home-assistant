@@ -4,8 +4,8 @@
 # Art:           view
 # Bereich:       flugradar
 # Status:        aktiv
-# Karten:        apexcharts-card, bubble-card, button-card, card-mod,
-#                decluttering-card
+# Karten:        bubble-card, button-card, card-mod, decluttering-card,
+#                plotly-graph
 # Templates:     floating_navbar (navigation-templates.yaml),
 #                flug_detail (flugradar-templates.yaml),
 #                flug_heute (flugradar-templates.yaml),
@@ -208,18 +208,18 @@
 #   nicht (in der FR24-App ist er sichtbar); Notfaelle kommen deshalb aus
 #   ADS-B (adsb.lol, mit Schluessel alle 2, ohne alle 3 Minuten).
 #
-# Hinweis Diagramm (P5): apexcharts-card laedt den Verlauf ueber
-# history/period MIT Attributen (graphEntry.ts _fetchRecent); bei diesem
-# Sensor bis 16 KB je Zustand. Der data_generator fragt deshalb selbst
-# history/history_during_period mit no_attributes und
-# significant_changes_only ab (nur Aenderungen der Anzahl, gemessen ca.
-# 100 je Stunde) und bildet zeitgewichtete Mittelwerte je 15 min bzw. 1 h.
-# update_interval begrenzt das Nachladen (sonst bei jeder Aenderung).
-# Farben: apexcharts-card zeichnet bei einem Wechsel zwischen hell und dunkel
-# nicht neu. Linie, Flaeche, Achsen und Gitter faerbt deshalb das
-# card_mod-CSS der Diagrammkarte mit var(--nachtblau-...); die Farben unter
-# series und apex_config gelten nur ohne dieses CSS. Den Verlauf der Flaeche
-# faerbt das CSS ueber die Stopps des einzigen linearGradient im Diagramm.
+# Hinweis Diagramm (P5): Das Attribut "flights" dieses Sensors hat bis 16 KB
+# je Zustand. plotly-graph laedt den Verlauf ohne Attribute
+# (history/history_during_period und history/stream mit no_attributes,
+# minimal_response; plotly-graph 4.0.2), ein Filter bildet daraus
+# zeitgewichtete Mittelwerte je 15 min (24 h) bzw. 1 h (7 Tage).
+# refresh_interval (300 bzw. 900 s) begrenzt das Neuzeichnen.
+# Farben: Plotly zeichnet bei einem Wechsel zwischen hell und dunkel nicht
+# neu. Linie, Flaeche, Achsen und Gitter faerbt deshalb das card_mod-CSS der
+# Diagrammkarte mit var(--nachtblau-...); die Farben unter entities und
+# layout gelten nur ohne dieses CSS. Den Verlauf der Flaeche (fillgradient)
+# faerbt das CSS ueber die Stopps des linearGradient, dessen id auf
+# "scatterfill-nb0" endet; die Deckkraft der Stopps bleibt.
 #
 # Hell und dunkel: Huellen, Listen, Diagramme und Popup folgen dem Theme. Der
 # Kartenausschnitt (Kacheln, Ringe, Flugzeuge, Legende) bleibt in beiden Modi
@@ -234,7 +234,7 @@
 # (FR24 drosselt automatisierte Abrufe); gemessen 4 Meldungen in 8 Minuten.
 #
 # Voraussetzung: custom:button-card + custom:bubble-card + custom:decluttering-card
-#                + card-mod + custom:apexcharts-card (alle via HACS).
+#                + card-mod + custom:plotly-graph (alle via HACS).
 title: Flüge
 path: fluege
 icon: mdi:airplane
@@ -277,107 +277,108 @@ sections:
     cards:
     - type: custom:button-card
       template: flug_verkehr_kopf
-    - type: custom:apexcharts-card
-      graph_span: 24h
-      update_interval: 5min
-      header:
-        show: false
-      apex_config:
-        chart: &verkehr_chart
-          background: transparent
-          fontFamily: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif
-          foreColor: '#8794a5'
-          height: 180
-          toolbar:
-            show: false
-          zoom:
-            enabled: false
-        dataLabels: &verkehr_labels
-          enabled: false
-        fill: &verkehr_fill
-          type: gradient
-          gradient:
-            shadeIntensity: 0
-            opacityFrom: 0.35
-            opacityTo: 0.02
-        grid: &verkehr_grid
-          borderColor: rgba(255,255,255,0.06)
-          strokeDashArray: 3
-        legend: &verkehr_legend
-          show: false
-        stroke: &verkehr_stroke
-          curve: smooth
-          width: 2
-        tooltip:
-          theme: dark
-          x:
-            format: dd.MM. HH:mm
+    - type: custom:plotly-graph
+      hours_to_show: 24h
+      refresh_interval: 300
+      ha_theme: false
+      extended_touch_support: false
+      config:
+        displayModeBar: false
+        scrollZoom: false
+        doubleClick: false
+      layout:
+        height: 180
+        dragmode: false
+        separators: ',.'
+        margin:
+          l: 26
+          r: 6
+          t: 6
+          b: 22
+        paper_bgcolor: rgba(0, 0, 0, 0)
+        plot_bgcolor: rgba(0, 0, 0, 0)
+        font:
+          family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif
+          size: 11
+          color: '#8794a5'
+        showlegend: false
+        hovermode: x unified
+        hoverlabel:
+          bgcolor: '#222b3c'
+          bordercolor: rgba(255, 255, 255, 0.06)
+          font:
+            color: '#f2f5f8'
+            size: 12
         xaxis:
-          labels:
-            datetimeUTC: false
-      card_mod: &verkehr_mod
-        style: |
-          ha-card {
-            background: none !important;
-            border: none !important;
-            box-shadow: none !important;
-          }
-          /* Farben je Modus, siehe Kopfkommentar */
-          .apexcharts-area[fill="none"], .apexcharts-line { stroke: var(--nachtblau-blau, #7fb3d5); }
-          .apexcharts-series .apexcharts-marker { fill: var(--nachtblau-blau, #7fb3d5); }
-          /* einziger Verlauf im Diagramm, Deckkraft wie opacityFrom/opacityTo */
-          .apexcharts-svg defs linearGradient stop { stop-color: color-mix(in srgb, var(--nachtblau-blau, #7fb3d5) 2%, transparent); }
-          .apexcharts-svg defs linearGradient stop[offset="0"] { stop-color: color-mix(in srgb, var(--nachtblau-blau, #7fb3d5) 35%, transparent); }
-          .apexcharts-xaxis-label, .apexcharts-yaxis-label { fill: var(--nachtblau-text-sekundaer, #8794a5); }
-          .apexcharts-gridline { stroke: var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)); }
-          /* Tooltips folgen dem Modus wie Popups (erhoehte Flaeche); ApexCharts faerbt sie sonst fest dunkel (tooltip.theme) */
-          .apexcharts-tooltip, .apexcharts-xaxistooltip, .apexcharts-yaxistooltip { background: var(--nachtblau-flaeche-erhoeht, #222b3c) !important; color: var(--nachtblau-text, #f2f5f8) !important; border: 1px solid var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; }
-          .apexcharts-tooltip { box-shadow: 0 8px 20px -10px var(--nachtblau-schatten, rgba(0, 0, 0, 0.7)) !important; }
-          .apexcharts-tooltip-title { background: var(--nachtblau-unterkachel, rgba(255, 255, 255, 0.028)) !important; border-bottom: 1px solid var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; }
-          .apexcharts-xaxistooltip-bottom::before { border-bottom-color: var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; }
-          .apexcharts-xaxistooltip-bottom::after { border-bottom-color: var(--nachtblau-flaeche-erhoeht, #222b3c) !important; }
-          .apexcharts-xaxistooltip-top::before { border-top-color: var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; }
-          .apexcharts-xaxistooltip-top::after { border-top-color: var(--nachtblau-flaeche-erhoeht, #222b3c) !important; }
-          /* Punkt im Tooltip: Serienfarbe des Modus statt der dunklen aus series */
-          .apexcharts-tooltip-series-group-0 .apexcharts-tooltip-marker { color: var(--nachtblau-blau, #7fb3d5) !important; }
-      series: &verkehr_series
+          fixedrange: true
+          showgrid: false
+          automargin: true
+          tickformat: '%H:%M'
+          hoverformat: '%d.%m. %H:%M'
+        yaxis:
+          fixedrange: true
+          title:
+            text: ''
+          rangemode: tozero
+          gridcolor: rgba(255, 255, 255, 0.06)
+          griddash: dot
+          zeroline: false
+          nticks: 5
+      entities:
       - entity: sensor.flightradar24_current_in_area
         name: Ø Flüge
-        type: area
-        color: '#7fb3d5'
-        float_precision: 1
-        show:
-          legend_value: false
-        data_generator: |
-          // Verlauf ohne Attribute laden (siehe Kopf der View) und zeitgewichtet
-          // mitteln: je 15 min (24 h) bzw. je Stunde (7 Tage).
-          const B = (end - start) > 2 * 864e5 ? 36e5 : 9e5;
-          const t0 = Math.floor(new Date(start).getTime() / B) * B, t1 = Math.min(new Date(end).getTime(), Date.now());
-          const h = await hass.callWS({ type: 'history/history_during_period', start_time: new Date(t0).toISOString(), end_time: new Date(t1).toISOString(), entity_ids: [entity.entity_id], minimal_response: true, no_attributes: true, significant_changes_only: true });
-          const pts = (h[entity.entity_id] || []).map(p => [p.lu * 1000, parseFloat(p.s)]);
-          const out = [];
-          let k = 0, v = NaN;
-          for (let b = t0; b < t1; b += B) {
-            const e = Math.min(b + B, t1);
-            while (k < pts.length && pts[k][0] <= b) { v = pts[k][1]; k++; }
-            let t = b, summe = 0, dauer = 0;
-            for (;;) {
-              const n = k < pts.length && pts[k][0] < e ? pts[k][0] : e;
-              if (!isNaN(v)) { summe += v * (n - t); dauer += n - t; }
-              t = n;
-              if (t >= e) break;
-              v = pts[k][1]; k++;
+        uid: nb0
+        unit_of_measurement: ''
+        line:
+          color: '#7fb3d5'
+          width: 2
+          shape: spline
+          smoothing: 0.6
+        fill: tozeroy
+        fillgradient:
+          type: vertical
+          colorscale:
+          - - 0
+            - rgba(127, 179, 213, 0.02)
+          - - 1
+            - rgba(127, 179, 213, 0.35)
+        hovertemplate: '%{y:.1f}'
+        filters:
+        - fn: |
+            ({ xs, ys }) => {
+              const B = 9e5; // 15 min; 7-Tage-Fassung: 36e5
+              const t1 = Date.now();
+              const t0 = Math.floor((t1 - 24 * 36e5) / B) * B;
+              const pts = xs.map((x, i) => [+x, parseFloat(ys[i])]);
+              const ox = [], oy = [];
+              let k = 0, v = NaN;
+              for (let b = t0; b < t1; b += B) {
+                const e = Math.min(b + B, t1);
+                while (k < pts.length && pts[k][0] <= b) { v = pts[k][1]; k++; }
+                let t = b, summe = 0, dauer = 0;
+                for (;;) {
+                  const n = k < pts.length && pts[k][0] < e ? pts[k][0] : e;
+                  if (!isNaN(v)) { summe += v * (n - t); dauer += n - t; }
+                  t = n;
+                  if (t >= e) break;
+                  v = pts[k][1]; k++;
+                }
+                ox.push(new Date(b + (e - b) / 2));
+                oy.push(dauer > (e - b) / 2 ? Math.round(summe / dauer * 10) / 10 : null);
+              }
+              return { xs: ox, ys: oy };
             }
-            // Luecken (vor der Einrichtung, "unavailable") bleiben leer
-            out.push([b + (e - b) / 2, dauer > (e - b) / 2 ? Math.round(summe / dauer * 10) / 10 : null]);
-          }
-          return out;
-      yaxis: &verkehr_yaxis
-      - min: 0
-        decimals: 0
-        apex_config:
-          forceNiceScale: true
-          tickAmount: 4
+      card_mod:
+        style: |
+          ha-card { background: none !important; border: none !important; box-shadow: none !important; }
+          /* Farben je Modus: Plotly zeichnet beim Themewechsel nicht neu */
+          .tracenb0 .js-line { stroke: var(--nachtblau-blau, #7fb3d5) !important; }
+          linearGradient[id$="scatterfill-nb0"] stop { stop-color: var(--nachtblau-blau, #7fb3d5) !important; }
+          .xtick text, .ytick text { fill: var(--nachtblau-text-sekundaer, #8794a5) !important; }
+          .gridlayer path { stroke: var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; }
+          .hoverlayer .legend rect.bg { fill: var(--nachtblau-flaeche-erhoeht, #222b3c) !important; stroke: var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; }
+          .hoverlayer text { fill: var(--nachtblau-text, #f2f5f8) !important; }
+          .spikeline { stroke: var(--nachtblau-text-sekundaer, #8794a5) !important; stroke-width: 1px !important; stroke-dasharray: 3px, 3px !important; }
 
   - type: vertical-stack
     visibility:
@@ -388,29 +389,108 @@ sections:
     cards:
     - type: custom:button-card
       template: flug_verkehr_kopf
-    - type: custom:apexcharts-card
-      graph_span: 7d
-      update_interval: 15min
-      header:
-        show: false
-      card_mod: *verkehr_mod
-      series: *verkehr_series
-      yaxis: *verkehr_yaxis
-      apex_config:
-        chart: *verkehr_chart
-        dataLabels: *verkehr_labels
-        fill: *verkehr_fill
-        grid: *verkehr_grid
-        legend: *verkehr_legend
-        stroke: *verkehr_stroke
-        tooltip:
-          theme: dark
-          x:
-            format: dd.MM. HH:mm
+    - type: custom:plotly-graph
+      hours_to_show: 7d
+      refresh_interval: 900
+      ha_theme: false
+      extended_touch_support: false
+      config:
+        displayModeBar: false
+        scrollZoom: false
+        doubleClick: false
+      layout:
+        height: 180
+        dragmode: false
+        separators: ',.'
+        margin:
+          l: 26
+          r: 6
+          t: 6
+          b: 22
+        paper_bgcolor: rgba(0, 0, 0, 0)
+        plot_bgcolor: rgba(0, 0, 0, 0)
+        font:
+          family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif
+          size: 11
+          color: '#8794a5'
+        showlegend: false
+        hovermode: x unified
+        hoverlabel:
+          bgcolor: '#222b3c'
+          bordercolor: rgba(255, 255, 255, 0.06)
+          font:
+            color: '#f2f5f8'
+            size: 12
         xaxis:
-          labels:
-            datetimeUTC: false
-            format: dd.MM.
+          fixedrange: true
+          showgrid: false
+          automargin: true
+          tickformat: '%d.%m.'
+          hoverformat: '%d.%m. %H:%M'
+        yaxis:
+          fixedrange: true
+          title:
+            text: ''
+          rangemode: tozero
+          gridcolor: rgba(255, 255, 255, 0.06)
+          griddash: dot
+          zeroline: false
+          nticks: 5
+      entities:
+      - entity: sensor.flightradar24_current_in_area
+        name: Ø Flüge
+        uid: nb0
+        unit_of_measurement: ''
+        line:
+          color: '#7fb3d5'
+          width: 2
+          shape: spline
+          smoothing: 0.6
+        fill: tozeroy
+        fillgradient:
+          type: vertical
+          colorscale:
+          - - 0
+            - rgba(127, 179, 213, 0.02)
+          - - 1
+            - rgba(127, 179, 213, 0.35)
+        hovertemplate: '%{y:.1f}'
+        filters:
+        - fn: |
+            ({ xs, ys }) => {
+              const B = 36e5; // 1 h; 24-Stunden-Fassung: 9e5
+              const t1 = Date.now();
+              const t0 = Math.floor((t1 - 7 * 24 * 36e5) / B) * B;
+              const pts = xs.map((x, i) => [+x, parseFloat(ys[i])]);
+              const ox = [], oy = [];
+              let k = 0, v = NaN;
+              for (let b = t0; b < t1; b += B) {
+                const e = Math.min(b + B, t1);
+                while (k < pts.length && pts[k][0] <= b) { v = pts[k][1]; k++; }
+                let t = b, summe = 0, dauer = 0;
+                for (;;) {
+                  const n = k < pts.length && pts[k][0] < e ? pts[k][0] : e;
+                  if (!isNaN(v)) { summe += v * (n - t); dauer += n - t; }
+                  t = n;
+                  if (t >= e) break;
+                  v = pts[k][1]; k++;
+                }
+                ox.push(new Date(b + (e - b) / 2));
+                oy.push(dauer > (e - b) / 2 ? Math.round(summe / dauer * 10) / 10 : null);
+              }
+              return { xs: ox, ys: oy };
+            }
+      card_mod:
+        style: |
+          ha-card { background: none !important; border: none !important; box-shadow: none !important; }
+          /* Farben je Modus: Plotly zeichnet beim Themewechsel nicht neu */
+          .tracenb0 .js-line { stroke: var(--nachtblau-blau, #7fb3d5) !important; }
+          linearGradient[id$="scatterfill-nb0"] stop { stop-color: var(--nachtblau-blau, #7fb3d5) !important; }
+          .xtick text, .ytick text { fill: var(--nachtblau-text-sekundaer, #8794a5) !important; }
+          .gridlayer path { stroke: var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; }
+          .hoverlayer .legend rect.bg { fill: var(--nachtblau-flaeche-erhoeht, #222b3c) !important; stroke: var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; }
+          .hoverlayer text { fill: var(--nachtblau-text, #f2f5f8) !important; }
+          .spikeline { stroke: var(--nachtblau-text-sekundaer, #8794a5) !important; stroke-width: 1px !important; stroke-dasharray: 3px, 3px !important; }
 
   # ======================= Details (Variante D1) =======================
   # Unsichtbar, bis Karte oder Liste den Hash #flug setzt.

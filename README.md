@@ -66,7 +66,7 @@ hier fassen das für alle aktuellen Dateien zusammen.
 | HACS-Frontend-Karte | genutzt von (aktuelle Dateien) |
 |---|---|
 | `decluttering-card` | allen Views (Templates aus `navigation-templates.yaml`), Pflanzen und Kameras |
-| `apexcharts-card` (ab v2.0, getestet 2.2.3) | Energie-Monatsbilanz, Tanken, Flugradar, Gesundheit, Pflanzen, UniFi-Leitungen und -Verlauf, Docker-Verlauf, WoW-Spielwelt |
+| `plotly-graph` (ab 4.0, getestet 4.0.2) | Energie-Monatsbilanz, Tanken, Flugradar, Gesundheit, Pflanzen, UniFi-Leitungen und -Verlauf, Docker-Verlauf, NAS, WoW-Spielwelt |
 | `auto-entities` | Docker-Karten, Energie-Monatsbilanz |
 | `bubble-card` | Flugradar- und Fußball-View, `wlan-karte-v2.yaml` |
 | `expander-card` | Docker-Karten, `unifi-verlauf-karte.yaml` |

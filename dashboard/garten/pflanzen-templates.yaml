@@ -4,7 +4,7 @@
 # Art:           templates
 # Bereich:       garten
 # Status:        aktiv
-# Karten:        apexcharts-card, button-card, card-mod
+# Karten:        button-card, card-mod, plotly-graph
 # Templates:     keine
 # Einfuegen:     Raw-Konfigurationseditor,
 #                oberste Ebene unter decluttering_templates:
@@ -16,13 +16,13 @@
 #
 # Eine button-card je Pflanze: Foto, Art, Status-Pille, Kacheln Bodenfeuchte
 # und Bodentemperatur mit Sollband, Akku und Sensorname. Antippen oeffnet ein
-# browser_mod-Popup mit der Bodenfeuchte der letzten 7 Tage (apexcharts-card).
+# browser_mod-Popup mit der Bodenfeuchte der letzten 7 Tage (plotly-graph).
 # Ist input_boolean.<pflanze>_abgeerntet an, zeigt dieselbe Karte nur eine
 # schmale Zeile; der Knopf rechts schaltet den Helfer mit Rueckfrage um
 # ("Abgeerntet" / "Wieder bepflanzt").
 #
 # Warum so schlank: Eine fruehere Fassung hatte je Pflanze Stapel, zwei
-# conditional-Karten, expander-card und apexcharts-card. expander-card 0.1.5
+# conditional-Karten, expander-card und ein Diagramm. expander-card 0.1.5
 # erzeugt die inneren Karten auch zugeklappt, also liefen beim Oeffnen der
 # View sieben Diagramme mit 21 Datenabfragen. Gemessen (Chromium, 4x
 # gedrosselte CPU) brauchte das Laden ~1,7-2,2 s Rechenzeit, diese Fassung
@@ -48,20 +48,19 @@
 #     der Titel nimmt daher den Anzeigenamen der Pflanze. popup_styles setzt
 #     die Nachtblau-Popupflaeche nachtblau-flaeche-erhoeht (browser_mod 3.3,
 #     documentation/styles.md).
-#   - Popup-Diagramm, Farben: apexcharts-card 2.2.3 zeichnet bei einem Wechsel
-#     zwischen hell und dunkel nicht neu, und var() in series/apex_config
-#     bricht das Diagramm. Die Farben stehen deshalb im card_mod-CSS als
-#     var(--nachtblau-...); die Werte unter series und apex_config gelten nur ohne
-#     card-mod und sind die dunklen (wie energie-monatsbilanz-karte.yaml).
-#     Min/Max bleiben in beiden Modi #6e7988 (nachtblau-muted ist hell und dunkel
-#     gleich), der Tooltip bleibt dunkel.
-#   - Popup-Diagramm: statistics.align: start legt jeden Tagesmittelwert auf
-#     00:00 seines Tages; mit dem Standard "middle" (12:00) begann die Flaeche
-#     eingerueckt. chart.offsetX greift auf iOS nicht, deshalb rueckt ein
-#     negativer Rand an #graph die y-Beschriftung unter den Titel.
+#   - Popup-Diagramm, Farben: plotly-graph zeichnet bei einem Wechsel
+#     zwischen hell und dunkel nicht neu. Die Farben stehen deshalb im
+#     card_mod-CSS als var(--nachtblau-...) (Linie, Punkte und 18-%-Flaeche
+#     nach uid .tracenb0); die Werte unter entities gelten nur ohne card-mod
+#     und sind die dunklen (wie energie-monatsbilanz-karte.yaml). Min/Max
+#     bleiben in beiden Modi #6e7988 (nachtblau-muted ist hell und dunkel
+#     gleich); der Tooltip folgt dem Modus (nachtblau-flaeche-erhoeht).
+#   - Popup-Diagramm: Tagesmittel aus der Langzeitstatistik (statistic mean,
+#     period day); jeder Wert liegt auf 00:00 seines Tages. Min/Max aus dem
+#     Verlauf der number-Grenzwerte als Stufenlinie. Achse fest 0-100 %.
 #
 # Voraussetzung: custom:decluttering-card, custom:button-card (v7),
-#                custom:apexcharts-card, browser_mod (Popup), card-mod,
+#                custom:plotly-graph, browser_mod (Popup), card-mod,
 #                je Pflanze ein Helfer input_boolean.<pflanze>_abgeerntet.
 # ============================================================================
 decluttering_templates:
@@ -70,7 +69,7 @@ decluttering_templates:
       - hinweis: ''
     card:
       # Eine button-card je Pflanze (statt Stack + 2 conditional + expander +
-      # apexcharts): das Diagramm entsteht erst beim Antippen im Popup.
+      # Diagramm): das Diagramm entsteht erst beim Antippen im Popup.
       type: custom:button-card
       entity: plant.[[pflanze]]
       variables:
@@ -100,84 +99,111 @@ decluttering_templates:
                     --ha-dialog-border-radius: 22px !important;
                   }
             content:
-              type: custom:apexcharts-card
-              graph_span: 7d
-              header:
-                show: true
-                title: 7 Tage · Tagesmittel
-                show_states: false
-              apex_config:
-                chart:
-                  background: transparent
-                  foreColor: '#8794a5'
-                  height: 220
-                  toolbar:
-                    show: false
-                dataLabels:
-                  enabled: false
-                grid:
-                  borderColor: rgba(255,255,255,0.06)
-                  strokeDashArray: 3
-                legend:
-                  show: false
-                stroke:
-                  curve: smooth
-                  width: 2
-                tooltip:
-                  theme: dark
-              yaxis:
-                - min: 0
-                  max: 100
-                  decimals: 0
-                  apex_config:
-                    tickAmount: 4
-              series:
+              type: custom:plotly-graph
+              title: 7 Tage · Tagesmittel
+              hours_to_show: 7d
+              refresh_interval: auto
+              ha_theme: false
+              extended_touch_support: false
+              config:
+                displayModeBar: false
+                scrollZoom: false
+                doubleClick: false
+              defaults:
+                entity:
+                  yaxis: y
+                  unit_of_measurement: '%'
+              entities:
                 - entity: sensor.[[pflanze]]_bodenfeuchtigkeit
                   name: Bodenfeuchte
-                  color: '#a6d49e'
-                  type: area
-                  opacity: 0.18
-                  unit: '%'
-                  statistics:
-                    type: mean
-                    period: day
-                    # Standard "middle" setzt jeden Tagesmittelwert auf 12:00; der erste Punkt liegt dann
-                    # Stunden nach Fensterbeginn und die Flaeche beginnt eingerueckt. "start" = 00:00 des Tages.
-                    align: start
+                  uid: nb0
+                  line:
+                    color: '#a6d49e'
+                    width: 2
+                    shape: spline
+                    smoothing: 0.6
+                  statistic: mean
+                  period: day
+                  fill: tozeroy
+                  fillcolor: rgba(166, 212, 158, 0.18)
+                  mode: lines+markers
+                  marker:
+                    size: 4
+                  hovertemplate: '%{y:.0f} %'
                 - entity: number.[[pflanze]]_min_bodenfeuchtigkeit
                   name: Min
-                  color: '#6e7988'
-                  stroke_width: 1
+                  uid: nb1
+                  line:
+                    color: '#6e7988'
+                    width: 1
+                    shape: hv
+                  hovertemplate: '%{y:.0f} %'
                 - entity: number.[[pflanze]]_max_bodenfeuchtigkeit
                   name: Max
-                  color: '#6e7988'
-                  stroke_width: 1
+                  uid: nb2
+                  line:
+                    color: '#6e7988'
+                    width: 1
+                    shape: hv
+                  hovertemplate: '%{y:.0f} %'
+              layout:
+                height: 220
+                dragmode: false
+                separators: ',.'
+                margin:
+                  l: 30
+                  r: 6
+                  t: 10
+                  b: 22
+                paper_bgcolor: rgba(0, 0, 0, 0)
+                plot_bgcolor: rgba(0, 0, 0, 0)
+                font:
+                  family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif
+                  size: 11
+                  color: '#8794a5'
+                showlegend: false
+                hovermode: x unified
+                hoverlabel:
+                  bgcolor: '#222b3c'
+                  bordercolor: rgba(255, 255, 255, 0.06)
+                  font:
+                    color: '#f2f5f8'
+                    size: 12
+                xaxis:
+                  fixedrange: true
+                  showgrid: false
+                  automargin: true
+                  tickformat: '%d.%m.'
+                  hoverformat: '%d.%m.'
+                yaxis:
+                  fixedrange: true
+                  title:
+                    text: ''
+                  gridcolor: rgba(255, 255, 255, 0.06)
+                  griddash: dot
+                  zeroline: false
+                  ticksuffix: ' '
+                  range:
+                    - 0
+                    - 100
+                  dtick: 25
               card_mod:
                 style: |
                   ha-card { background: transparent !important; border: none !important; box-shadow: none !important; }
-                  /* apexcharts-card 2.2.3 rendert den Titel als #header__title */
-                  #header { padding: 4px 4px 0 !important; }
-                  #header__title { font-size: 13px !important; font-weight: 600 !important; color: var(--nachtblau-label, #b4c0cf) !important; }
-                  /* Diagrammfarben folgen dem Modus nur hier; Werte unter series/apex_config sind die dunklen (s. Dateikopf) */
-                  .apexcharts-series[data\:realIndex="0"] .apexcharts-area:not([fill="none"]) { fill: color-mix(in srgb, var(--nachtblau-gruen, #a6d49e) 18%, transparent); }
-                  .apexcharts-series[data\:realIndex="0"] .apexcharts-area:not([stroke="none"]) { stroke: var(--nachtblau-gruen, #a6d49e); }
-                  .apexcharts-series[data\:realIndex="0"] .apexcharts-marker { fill: var(--nachtblau-gruen, #a6d49e); }
-                  .apexcharts-xaxis-label, .apexcharts-yaxis-label { fill: var(--nachtblau-text-sekundaer, #8794a5); }
-                  .apexcharts-gridline { stroke: var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)); }
-                  /* Tooltips folgen dem Modus wie Popups (erhoehte Flaeche); ApexCharts faerbt sie sonst fest dunkel (tooltip.theme) */
-                  .apexcharts-tooltip, .apexcharts-xaxistooltip, .apexcharts-yaxistooltip { background: var(--nachtblau-flaeche-erhoeht, #222b3c) !important; color: var(--nachtblau-text, #f2f5f8) !important; border: 1px solid var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; }
-                  .apexcharts-tooltip { box-shadow: 0 8px 20px -10px var(--nachtblau-schatten, rgba(0, 0, 0, 0.7)) !important; }
-                  .apexcharts-tooltip-title { background: var(--nachtblau-unterkachel, rgba(255, 255, 255, 0.028)) !important; border-bottom: 1px solid var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; }
-                  .apexcharts-xaxistooltip-bottom::before { border-bottom-color: var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; }
-                  .apexcharts-xaxistooltip-bottom::after { border-bottom-color: var(--nachtblau-flaeche-erhoeht, #222b3c) !important; }
-                  .apexcharts-xaxistooltip-top::before { border-top-color: var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; }
-                  .apexcharts-xaxistooltip-top::after { border-top-color: var(--nachtblau-flaeche-erhoeht, #222b3c) !important; }
-                  /* Punkt im Tooltip: Serienfarbe des Modus statt der dunklen aus series */
-                  .apexcharts-tooltip-series-group-0 .apexcharts-tooltip-marker { color: var(--nachtblau-gruen, #a6d49e) !important; }
-                  .apexcharts-tooltip-series-group-1 .apexcharts-tooltip-marker, .apexcharts-tooltip-series-group-2 .apexcharts-tooltip-marker { color: var(--nachtblau-muted, #6e7988) !important; }
-                  /* ApexCharts laesst links ~23 px frei, bevor die y-Beschriftung beginnt. chart.offsetX wirkt
-                     auf iOS nicht (SVG-transform); negativer Rand am HTML-Container rueckt "100" unter den Titel. */
-                  #graph { margin-left: -23px !important; }
+                  #title { padding: 4px 4px 0 !important; font-size: 13px !important; font-weight: 600 !important; text-align: left !important; color: var(--nachtblau-label, #b4c0cf) !important; background: none !important; }
+                  /* Farben je Modus: Plotly zeichnet beim Themewechsel nicht neu.
+                     Linien tragen ihre uid als Klasse (trace<uid>), Balken nach Reihenfolge;
+                     Legende und Tooltip-Liste nach Reihenfolge. */
+                  .tracenb0 .js-line { stroke: var(--nachtblau-gruen, #a6d49e) !important; }
+                  .tracenb0 .point, .legend .traces:nth-child(1) .scatterpts { fill: var(--nachtblau-gruen, #a6d49e) !important; }
+                  .tracenb0 .js-fill { fill: color-mix(in srgb, var(--nachtblau-gruen, #a6d49e) 18%, transparent) !important; }
+                  .tracenb1 .js-line { stroke: var(--nachtblau-muted, #6e7988) !important; }
+                  .tracenb2 .js-line { stroke: var(--nachtblau-muted, #6e7988) !important; }
+                  .xtick text, .ytick text, .legendtext { fill: var(--nachtblau-text-sekundaer, #8794a5) !important; }
+                  .gridlayer path { stroke: var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; }
+                  .hoverlayer .legend rect.bg, .hoverlayer .hovertext path { fill: var(--nachtblau-flaeche-erhoeht, #222b3c) !important; stroke: var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important; }
+                  .hoverlayer text { fill: var(--nachtblau-text, #f2f5f8) !important; }
+                  .spikeline { stroke: var(--nachtblau-text-sekundaer, #8794a5) !important; stroke-width: 1px !important; stroke-dasharray: 3px, 3px !important; }
       custom_fields:
         kopf: |
           [[[
