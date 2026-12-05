@@ -55,13 +55,15 @@
 # als "heute ab 10:00 Uhr". Statustexte laufen durch pk.klartext, weil DHL
 # den Verlauf mit HTML-Link ablegt.
 #
-# Amazon-Stopps: Faehrt Amazons eigene Flotte, nennt Amazon die Stopps bis
-# zur Zustellung (raw.stops_away, README ha-amazon "Stops away", ab 0.9.0).
-# Der Aggregator laesst raw weg, deshalb sammelt sensor.pakete_amazon_stopps
-# (pakete-konfig.yaml) sie je Sendungsnummer. Zeilen und Kacheln einer
-# Sendung in Zustellung zeigen dann "noch 3 Stopps" vor dem Zeitfenster;
-# ohne den Sensor oder ohne Zahl bleibt die Zeile wie bisher. Stand der
-# letzten Amazon-Abfrage (alle 15 Minuten in Zustellung).
+# Stopps: Amazon (nur die eigene Flotte, README ha-amazon "Stops away", ab
+# 0.9.0) und DHL (ab 2.1.0, nur Deutschland mit freigegebenem Live-Tracking,
+# README ha-dhl "Stops away") nennen die Stopps bis zur Zustellung in
+# raw.stops_away. Der Aggregator laesst raw weg, deshalb sammelt
+# sensor.pakete_stopps (pakete-konfig.yaml) sie je Sendungsnummer, mit den
+# Feldern n, mindestens und naechster. Zeilen einer Sendung in Zustellung
+# zeigen dann "nächster Stopp", "noch 3 Stopps" oder (DHL, weiter weg)
+# "über 20 Stopps" vor dem Zeitfenster; ohne den Sensor oder ohne Zahl
+# bleibt die Zeile wie bisher. Stand der letzten Abfrage des Dienstes.
 #
 # Amazon-Zustellfoto: Liefert Amazons eigene Flotte, legt ha-amazon (ab 0.8.0)
 # das Foto als Bild-Entitaet an; sensor.pakete_amazon_fotos (pakete-konfig.yaml)
@@ -154,7 +156,7 @@
 # Voraussetzung: custom:button-card (v7), browser_mod (Popup), Integrationen
 #                aus der Familie ha-parcel-integrations (DHL, DPD, Hermes, GLS,
 #                UPS, Amazon) und Parcel Aggregator (Marketplace), Skript aus
-#                pakete-konfig.yaml (mit sensor.pakete_amazon_stopps und
+#                pakete-konfig.yaml (mit sensor.pakete_stopps und
 #                sensor.pakete_amazon_fotos), Helfer
 #                input_boolean.paket_vor_der_tur,
 #                input_boolean.pakete_meldung_* (pakete-konfig.yaml) und
@@ -167,7 +169,7 @@ button_card_templates:
       pk: |
         [[[
           // VERSION bei jeder Aenderung an diesem Block erhoehen (siehe Kopf).
-          const VERSION = 15, vorher = window.__nachtblauPakete;
+          const VERSION = 16, vorher = window.__nachtblauPakete;
           if (vorher && vorher.version === VERSION) { vorher.hass = hass; return vorher; }
 
           // ---------- KONFIGURATION ----------
@@ -181,15 +183,16 @@ button_card_templates:
             ausgehendZugestellt: 'sensor.parcel_aggregator_outgoing_delivered_parcels',
             tuer: 'input_boolean.paket_vor_der_tur',
             tuerZeit: 'input_datetime.paket_erkannt_um',
-            stopps: 'sensor.pakete_amazon_stopps',
+            stopps: 'sensor.pakete_stopps',
             fotos: 'sensor.pakete_amazon_fotos',
             // Schalter der Push-Meldungen (pakete-konfig.yaml): Helfer, Titel, Text.
-            // Texte einzeilig bei 360 px: Platz 246 px, laengster 239 px (Roboto 12 px)
+            // Texte einzeilig bei 360 px: Platz 246 px, laengster 237 px (Roboto 12 px,
+            // gemessen 05.12.2026; "Amazon und DHL, noch höchstens 3 Stopps" 233 px)
             meldungen: [
               ['input_boolean.pakete_meldung_zustellung', 'In Zustellung', 'kommt heute, Zeitfenster falls bekannt'],
               ['input_boolean.pakete_meldung_abholbereit', 'Abholbereit', 'Abholort, bei Adresse mit Kartenknopf'],
               ['input_boolean.pakete_meldung_problem', 'Probleme', 'Problem mit der Sendung oder Rücksendung'],
-              ['input_boolean.pakete_meldung_stopps', 'Amazon-Fahrer fast da', 'noch höchstens 3 Stopps, einmal je Sendung'],
+              ['input_boolean.pakete_meldung_stopps', 'Fahrer fast da', 'Amazon und DHL, noch höchstens 3 Stopps'],
               ['input_boolean.pakete_meldung_zustellfoto', 'Amazon-Zustellfoto', 'nach der Zustellung, mit Foto vom Ablageort'],
             ],
             skript: 'paket_hinzufuegen',
@@ -352,15 +355,20 @@ button_card_templates:
             g.zugestellt.sort((a, b) => (zeit(b.delivered_at) ?? 0) - (zeit(a.delivered_at) ?? 0));
             return g;
           };
-          // Amazon-Stopps (sensor.pakete_amazon_stopps, pakete-konfig.yaml): nur
-          // bei Sendungen in Zustellung, Schluessel wie pk.schluessel
+          // Stopps (sensor.pakete_stopps, pakete-konfig.yaml): nur bei
+          // Sendungen in Zustellung, Schluessel wie pk.schluessel. Ergebnis
+          // { n, mindestens, naechster } oder null. naechster setzt der Sensor
+          // je Dienst (Amazon 0, DHL 1), deshalb hier keine Zahl umrechnen.
           pk.stopps = p => {
             if (p.status !== 'out_for_delivery') return null;
             const s = pk.s(CFG.stopps), m = s && s.attributes ? s.attributes.stopps : null;
-            const n = m && typeof m === 'object' ? m[pk.schluessel(p)] : undefined;
-            return Number.isInteger(n) && n >= 0 ? n : null;
+            const x = m && typeof m === 'object' ? m[pk.schluessel(p)] : undefined;
+            if (!x || typeof x !== 'object' || !Number.isInteger(x.n) || x.n < 0) return null;
+            return { n: x.n, mindestens: x.mindestens === true, naechster: x.naechster === true };
           };
-          pk.stoppText = n => n === null ? '' : n === 0 ? 'nächster Stopp' : n === 1 ? 'noch 1 Stopp' : `noch ${n} Stopps`;
+          // "über 20 Stopps" statt "mehr als 20 Stopps": kuerzer, damit mit
+          // Zeitfenster zwei Zeilen reichen (Messung in pk.unter)
+          pk.stoppText = x => !x ? '' : x.naechster ? 'nächster Stopp' : x.mindestens ? `über ${x.n} Stopps` : x.n === 1 ? 'noch 1 Stopp' : `noch ${x.n} Stopps`;
           // Amazon-Zustellfoto (sensor.pakete_amazon_fotos, pakete-konfig.yaml):
           // Bild-Entitaet je zugestellter Sendung, nur solange sie verfuegbar ist
           pk.foto = p => {
@@ -414,7 +422,10 @@ button_card_templates:
             // Mit Stopps ohne "heute" (steht schon im Listentitel). Textbreite bei
             // 360 px: 135 px. "noch 12 Stopps · heute 07:00–13:00 Uhr" fuellt dort
             // mit Roboto zwei Zeilen ganz und braucht mit breiterer Schrift (Inter,
-            // 128 px) drei; ohne "heute" bleibt Reserve
+            // 128 px) drei; ohne "heute" bleibt Reserve. Laengste Form seit DHL
+            // 2.1.0: "über 50 Stopps · 07:00–13:00 Uhr", zwei Zeilen mit Roboto
+            // und Inter (gemessen 05.12.2026). Mit "zur Abholstelle" davor
+            // werden es drei Zeilen und die dritte faellt weg (schon vorher so)
             if (g === 'heute') {
               const st = pk.stoppText(pk.stopps(p));
               return [ziel, ...(st ? [st, fe.replace(/^heute\s*/, '')] : [fe || 'heute'])].filter(Boolean).join(' · ');
