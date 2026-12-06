@@ -87,7 +87,9 @@ Das Dashboard läuft auf zwei Handys. Gemessen in der Home-Assistant-App
 **Gebaut wird für 360 px, geprüft bei beiden Breiten** (Prüfschritte in
 [`CONTRIBUTING.md`](CONTRIBUTING.md)). Die 42 px Unterschied landen in jeder
 Zeile aus festen Pixelwerten vollständig beim einzigen flexiblen Element, meist
-beim Namen: In der Temperaturliste blieben aus 62 px Platz 20 px.
+beim Namen: In der früheren einzeiligen Temperaturliste blieben aus 62 px
+Platz 20 px. Sie stellt den Verlauf deshalb unter den Namen, statt ihn auf
+dem schmalen Handy auszublenden.
 
 ### Text
 
@@ -118,7 +120,6 @@ beim Namen: In der Temperaturliste blieben aus 62 px Platz 20 px.
 
 | Container | S25 | iPhone | Schwelle | Datei |
 |---|---|---|---|---|
-| Zeile der Temperaturliste | 306 px | 348 px | 330 px | `temperaturen-karte-v2.yaml` |
 | Kennzahl-Kachel Auto | 149 px | 170 px | 155 px | `autos-karte-v4.yaml` |
 | Licht-Chip | 133 px | 154 px | 145 px | `lichter-raum-karte.yaml` |
 | Wetter-Kachel (Inhalt) | 122 px | 143 px | 130 px | `wetter-karte-v2.yaml` |
