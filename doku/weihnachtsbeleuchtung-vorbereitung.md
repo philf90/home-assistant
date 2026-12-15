@@ -65,12 +65,13 @@ Bereich Wohnzimmer. Ziel ist `label_id: weihnachten`, also Baum und Fenster.
 
 | Automation | Auslöser | Bedingung |
 |---|---|---|
-| `automation.weihnachten_beleuchtung_bei_dammerung_an` | `illuminance.crossed_threshold` auf `sensor.wetterstation_pro_beleuchtungsstarke`, unter der Schwelle, 10 min lang; dazu 14:00, Neustart und Rückfall 20 min nach Sonnenuntergang (`id: rueckfall`) | Saison an, 14:00 bis 22:30 und Helligkeit unter der Schwelle (`illuminance.is_value`); beim Rückfall und ab 20 min nach Sonnenuntergang ohne Helligkeit |
+| `automation.weihnachten_beleuchtung_bei_dammerung_an` | `illuminance.crossed_threshold` auf `sensor.wetterstation_pro_beleuchtungsstarke`, unter der Schwelle, 10 min lang; dazu 14:00, Neustart und Rückfall 20 min nach Sonnenuntergang (`id: rueckfall`) | Saison an, Merker `input_boolean.weihnachten_manuell_aus` aus (seit 2026-12-15), 14:00 bis 22:30 und Helligkeit unter der Schwelle (`illuminance.is_value`); beim Rückfall und ab 20 min nach Sonnenuntergang ohne Helligkeit |
 | `automation.weihnachten_beleuchtung_um_22_30_aus` | 22:30; Neustart | beim Neustart nur zwischen 22:30 und 06:30 |
 | `automation.weihnachten_beleuchtung_morgens_an` | 06:30; Neustart | Saison an, 06:30 bis 10:00 und vor Sonnenaufgang oder Helligkeit unter `input_number.weihnachten_ausschalt_helligkeit` |
 | `automation.weihnachten_beleuchtung_morgens_aus` | `illuminance.crossed_threshold` über `input_number.weihnachten_ausschalt_helligkeit`, 10 min lang (`id: hell`); Nachholen 60 min nach Sonnenaufgang; spätestens 10:00; Neustart | 06:30 bis 10:00 und Helligkeit über der Schwelle; um 10:00 und bis 14:00 ohne Helligkeit; nach einem Neustart zwischen 14:00 und 20 min nach Sonnenuntergang, wenn die Helligkeit über der **Einschalt**-Schwelle liegt |
 | `automation.weihnachten_saison_umschalten` | `input_boolean.weihnachtssaison` an oder aus (nicht aus `unavailable`/`unknown`); Neustart | – (siehe Hauptschalter) |
 | `automation.weihnachten_beleuchtung_ausserhalb_der_saison_aus` | eines der vier Lichter wird `on` (Status-Auslöser nur mit `to`); Neustart | Saison aus und mindestens eines der vier Lichter an (siehe Hauptschalter) |
+| `automation.weihnachten_beleuchtung_von_hand_aus_merken` (seit 2026-12-15, Kategorie `Merker`) | eines der vier Lichter von `on` nach `off` oder von `off` nach `on`; 12:00; Neustart | setzt oder löscht den Merker, siehe Abschnitt „Von Hand aus“ |
 
 - **Schwelle** im Helfer `input_number.weihnachten_einschalt_helligkeit`
   (Kategorie Einstellung, 0 bis 500 lx), seit 2026-11-27 auf **150 lx**
@@ -79,9 +80,10 @@ Bereich Wohnzimmer. Ziel ist `label_id: weihnachten`, also Baum und Fenster.
   nicht.
 - Die Auslöser 14:00 und Neustart holen das Einschalten nach, wenn es dann
   schon dunkel ist; ohne sie bliebe das Licht aus, wenn die Schwelle vor
-  14:00 oder während eines Neustarts unterschritten wird. Ein Neustart
-  zwischen 14:00 und 22:30 schaltet deshalb auch Licht wieder ein, das von
-  Hand ausgeschaltet wurde.
+  14:00 oder während eines Neustarts unterschritten wird. Bis 2026-12-15
+  schaltete ein Neustart zwischen 14:00 und 22:30 deshalb auch Licht wieder
+  ein, das von Hand ausgeschaltet wurde; seitdem sperrt das der Merker
+  (Abschnitt „Von Hand aus“).
 - Der Auslöser übergeht Wechsel, die von `unavailable` ausgehen. Ein
   `unavailable` während der 10 Minuten bricht die Wartezeit ab, und die
   Rückkehr unter die Schwelle zählt nicht als neues Unterschreiten; ohne
@@ -92,8 +94,9 @@ Bereich Wohnzimmer. Ziel ist `label_id: weihnachten`, also Baum und Fenster.
 - **Rückfall:** 20 min nach Sonnenuntergang schaltet die Automation ein, ohne
   die Helligkeit zu prüfen, damit auch ein gerade ausgefallener Sensor nicht
   blockiert. Zu diesem Zeitpunkt zeigte der Sensor vom 18. bis 23.11.
-  höchstens 4,2 lx. Wer das Licht davor von Hand ausschaltet, bekommt es zum
-  Rückfall wieder eingeschaltet.
+  höchstens 4,2 lx. Wer das Licht davor von Hand ausschaltet, bekam es bis
+  2026-12-15 zum Rückfall wieder eingeschaltet; seitdem sperrt das der Merker
+  (Abschnitt „Von Hand aus“).
 
 ### Warum 150 lx
 
@@ -220,7 +223,7 @@ Sensor, weil der beim Start oft noch `unavailable` ist:
 | 06:30 und 10:00 | aus, wenn über der Morgenschwelle |
 | 10:00 und 14:00 | aus |
 | 14:00 und 20 min nach Sonnenuntergang | aus, wenn über der Abendschwelle (seit 2026-11-24, „morgens aus“) |
-| 14:00 und 22:30 | an, wenn Saison an und unter der Abendschwelle oder 20 min nach Sonnenuntergang vorbei |
+| 14:00 und 22:30 | an, wenn Saison an, kein Merker „von Hand aus“ und unter der Abendschwelle oder 20 min nach Sonnenuntergang vorbei |
 | 22:30 und 06:30 | aus |
 | jederzeit, Saison aus | aus, wenn ein Stecker an ist („außerhalb der Saison aus“) |
 
@@ -229,8 +232,9 @@ Automationen haben eine `id`, Home Assistant behält damit, ob sie aktiv sind;
 „Weihnachten: Saison umschalten“ gleicht beim Start den Zustand aller vier
 Licht-Automationen an den Hauptschalter an. Eine laufende 10-Minuten-Wartezeit
 geht beim Neustart verloren; der Start-Auslöser fängt das ab. Folge: Ein
-Neustart in diesen Zeitfenstern schaltet auch Licht wieder ein oder aus, das
-von Hand anders geschaltet wurde.
+Neustart in diesen Zeitfenstern schaltet auch Licht wieder aus, das von Hand
+eingeschaltet wurde. Wieder ein schaltet er abends Licht, das ein Benutzer
+ausgeschaltet hat, seit 2026-12-15 nicht mehr (Abschnitt „Von Hand aus“).
 
 Lücke bis 2026-11-24: „morgens aus“ schaltete nach einem Neustart nur bis
 12:00 aus, „bei Dämmerung an“ schaltet nur ein. War Home Assistant um 10:00
@@ -256,6 +260,57 @@ Geprüft am 2026-11-24:
   und „außerhalb der Saison aus“ endeten an ihren Bedingungen, „Saison
   umschalten“ glich ab. Um 08:01 schaltete „morgens aus“ über die Helligkeit
   aus.
+
+## Von Hand aus
+
+Seit 2026-12-15. Anlass: Am 15.12. wurde die Beleuchtung um 22:02 über Home
+Assistant von Hand ausgeschaltet. Beim Neustart um 22:05 schaltete der
+Start-Auslöser von „bei Dämmerung an“ sie um 22:05:25 wieder ein (Saison an,
+vor 22:30, mehr als 20 min nach Sonnenuntergang); um 22:12 wurde sie erneut
+von Hand ausgeschaltet. Dasselbe galt für den Rückfall 20 min nach
+Sonnenuntergang.
+
+- **Merker `input_boolean.weihnachten_manuell_aus`** („Weihnachten manuell
+  aus“, Kategorie Merker, Label `weihnachten`, kein `initial`, nicht an Alexa
+  und Assist übergeben). Solange er an ist, schaltet „bei Dämmerung an“ nicht
+  ein, über keinen ihrer Auslöser; die Bedingung steht direkt nach „Saison
+  an“.
+- **Automation „Weihnachten: Beleuchtung von Hand aus merken“** (Kategorie
+  Merker, Label `weihnachten`, Bereich Wohnzimmer, Modus `queued`, max. 10;
+  bleibt immer aktiv, „Saison umschalten“ fasst sie nicht an):
+
+  | Auslöser | Bedingung | Wirkung |
+  |---|---|---|
+  | eines der vier Lichter von `on` nach `off` | 14:00 bis 22:30 und von Hand | Merker an |
+  | eines der vier Lichter von `off` nach `on` | von Hand | Merker aus |
+  | 12:00; Neustart | 22:30 bis 14:00 | Merker aus |
+
+- **„Von Hand“** heißt: Der Zustandswechsel trägt eine Benutzer-ID
+  (`trigger.to_state.context.user_id`, einzige Template-Bedingung; dafür gibt
+  es keine native Bedingung). Das trifft Karte, App, Alexa und Assist, auch
+  das Ausschalten über die Gruppe. Automationen laufen immer ohne Benutzer und
+  zählen nie, auch nicht der Neustart-Zweig von „morgens aus“ am Nachmittag;
+  sonst bliebe nach so einem Neustart der Abend dunkel. Verworfen: Automationen
+  am Kontext erkennen. Der Zustand einer Automation trägt nicht immer den
+  Kontext ihres letzten Laufs; am 15.12. um 22:05:25 trug „bei Dämmerung an“
+  schon den Kontext von „Saison umschalten“ (`automation.turn_on` beim Start).
+- **Grenze:** Shelly-Taste und Shelly-App schalten ohne Benutzer-ID und setzen
+  den Merker nicht; dort bleibt das alte Verhalten. Umgekehrt zählt jeder
+  Zugriff mit einem Home-Assistant-Token als von Hand.
+- **`from` im Status-Auslöser:** Nach einem Neustart kommen die Stecker aus
+  `unavailable` zurück. Das soll den Merker weder setzen noch löschen, sonst
+  bliebe ein Abend dunkel, an dem Home Assistant zur Dämmerung nicht lief.
+- **Rücksetzen um 12:00**, nicht um 14:00: Um 14:00 prüft „bei Dämmerung an“
+  den Merker selbst. Der Neustart-Auslöser holt ein verpasstes Rücksetzen
+  nach. Morgens wirkt der Merker nicht.
+- Schaltet ein Benutzer abends wieder ein, ist der Merker weg; ein späterer
+  Neustart oder Rückfall verhält sich wie vorher.
+
+Geprüft am 2026-12-15 um 22:24: Merker gesetzt (für das Ausschalten um
+22:12), „bei Dämmerung an“ mit Bedingungen gestartet → Lauf endet an der
+Merker-Bedingung (`failed_conditions`), Licht blieb aus. Die Bedingung
+„von Hand“ mit Beispielwerten ausgewertet: mit Benutzer-ID wahr, ohne falsch.
+Nicht getestet: echter Neustart, Setzen und Löschen durch echtes Schalten.
 
 ## Hauptschalter
 
