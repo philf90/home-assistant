@@ -310,7 +310,15 @@ Geprüft am 2026-12-15 um 22:24: Merker gesetzt (für das Ausschalten um
 22:12), „bei Dämmerung an“ mit Bedingungen gestartet → Lauf endet an der
 Merker-Bedingung (`failed_conditions`), Licht blieb aus. Die Bedingung
 „von Hand“ mit Beispielwerten ausgewertet: mit Benutzer-ID wahr, ohne falsch.
-Nicht getestet: echter Neustart, Setzen und Löschen durch echtes Schalten.
+Echter Neustart am 2026-12-15 um 22:26:48 (Start um 22:27:14), Merker an,
+Licht aus, Saison an, vor 22:30: „bei Dämmerung an“ lief über den
+Start-Auslöser und endete an der Merker-Bedingung (`failed_conditions`); die
+vier Stecker kamen aus `unavailable` als `off` zurück und blieben aus. „Von
+Hand aus merken“ lief über den Start-Auslöser und nahm keinen Zweig (22:27
+liegt nicht zwischen 22:30 und 14:00); der Merker blieb an. Die Rückkehr der
+Stecker aus `unavailable` startete sie nicht.
+
+Nicht getestet: Setzen und Löschen durch echtes Schalten von Hand.
 
 ## Hauptschalter
 
