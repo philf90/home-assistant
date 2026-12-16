@@ -56,14 +56,26 @@
 # den Verlauf mit HTML-Link ablegt.
 #
 # Stopps: Amazon (nur die eigene Flotte, README ha-amazon "Stops away", ab
-# 0.9.0) und DHL (ab 2.1.0, nur Deutschland mit freigegebenem Live-Tracking,
-# README ha-dhl "Stops away") nennen die Stopps bis zur Zustellung in
-# raw.stops_away. Der Aggregator laesst raw weg, deshalb sammelt
-# sensor.pakete_stopps (pakete-konfig.yaml) sie je Sendungsnummer, mit den
-# Feldern n, mindestens und naechster. Zeilen einer Sendung in Zustellung
-# zeigen dann "nächster Stopp", "noch 3 Stopps" oder (DHL, weiter weg)
-# "über 20 Stopps" vor dem Zeitfenster; ohne den Sensor oder ohne Zahl
-# bleibt die Zeile wie bisher. Stand der letzten Abfrage des Dienstes.
+# 0.9.0), DHL (ab 2.1.0, nur Deutschland mit freigegebenem Live-Tracking,
+# README ha-dhl "Stops away") und GLS (ab 2.1.0, README ha-gls) nennen die
+# Stopps bis zur Zustellung in raw.stops_away, mit der Option "Fahrer auf
+# der Karte verfolgen" frischer am Fahrer-Tracker (stops_remaining,
+# next_stop). Der Aggregator laesst raw weg und kennt die Tracker nicht,
+# deshalb sammelt sensor.pakete_stopps (pakete-konfig.yaml) beides je
+# Sendungsnummer, mit den Feldern n, mindestens und naechster. Zeilen einer
+# Sendung in Zustellung zeigen dann "nächster Stopp", "noch 3 Stopps" oder
+# (DHL, weiter weg) "über 20 Stopps" vor dem Zeitfenster; ohne den Sensor
+# oder ohne Zahl bleibt die Zeile wie bisher.
+#
+# Briefe: DHL (ab 2.1.1) verfolgt Briefe mit Sendungsverfolgung (z. B.
+# Kompaktbrief mit DataMatrix) wie Pakete, bestaetigt ihre Zustellung aber
+# nie: Ein Brief bleibt bis zwei Tage nach dem Zustelltag "In Zustellung",
+# erst dann setzt ihn die Integration auf zugestellt (README ha-dhl).
+# sensor.pakete_briefe (pakete-konfig.yaml) nennt je Sendungsnummer den
+# Zustelltag. Die Zeile heisst "DHL-Brief"; am Zustelltag steht der Brief
+# wie ein Paket unter "Heute", ab dem Folgetag unter "Zuletzt zugestellt"
+# mit "vermutlich zugestellt gestern" (pk.briefVermutlich), ebenso, sobald
+# DHL ihn selbst auf zugestellt setzt.
 #
 # Amazon-Zustellfoto: Liefert Amazons eigene Flotte, legt ha-amazon (ab 0.8.0)
 # das Foto als Bild-Entitaet an; sensor.pakete_amazon_fotos (pakete-konfig.yaml)
@@ -95,8 +107,9 @@
 #
 # Versendet: Die DHL-Integration uebernimmt Sendungen, die DHL dem eigenen
 # Konto als abgehend zuordnet (sendungsrichtung ABGEHEND), ohne dass eine
-# Nummer eingetragen werden muss, meldet ihren Status aber immer als unknown
-# (README ha-dhl, Stand 2.0.0). Die Zeile zeigt deshalb die Pille
+# Nummer eingetragen werden muss, meldet ihren Status aber als unknown, bis
+# sie zugestellt ist; nach dem Einwurf in eine Packstation in_transit (README
+# ha-dhl, Stand 2.1.1). Ohne Status zeigt die Zeile deshalb die Pille
 # "Versendet" (zugestellt: "Zugestellt") und darunter den Text des Dienstes
 # mit Zeitpunkt, z. B. "Einlieferung in Packstation · heute 15:29". Oben
 # hinter dem Dienst steht der Inhalt, sonst der Empfaenger ("an ..."). Liefert
@@ -138,9 +151,11 @@
 # Popup-DOM, abgeschickt wird ueber script.paket_hinzufuegen
 # (pakete-konfig.yaml, Inhalt geht als contents an track_parcel). Der Dienst wird
 # aus der Nummer vorgeschlagen (Muster aus den READMEs: 1Z... UPS; JJD, 3S,
-# CR, LX und 10 Ziffern DHL; 14 Ziffern oder H + 19 Ziffern Hermes), bleibt
-# aber waehlbar. DPD fehlt bewusst: ha-dpd hat keine Aktion zum Hinzufuegen,
-# DPD-Sendungen kommen nur ueber das myDPD-Konto.
+# CR, LX und 10 Ziffern DHL; H + 19 Ziffern Hermes), bleibt aber waehlbar.
+# 14 Ziffern haben DPD und die meisten Hermes-Nummern; dann wird nichts
+# vorgewaehlt. DPD traegt die Nummer im myDPD-Konto ein (dpd.track_parcel,
+# DPD Deutschland ab 3.1.0). Einen selbst gewaehlten Dienst aendert eine
+# spaetere Eingabe nur, wenn sie eindeutig erkannt wird (pk.form.auto).
 #
 # Klickbarkeit und Touch wie in sicherheit-templates.yaml: Felder mit
 # Knoepfen setzen pointer-events: auto, Knoepfe halten touchstart/-end,
@@ -156,8 +171,8 @@
 # Voraussetzung: custom:button-card (v7), browser_mod (Popup), Integrationen
 #                aus der Familie ha-parcel-integrations (DHL, DPD, Hermes, GLS,
 #                UPS, Amazon) und Parcel Aggregator (Marketplace), Skript aus
-#                pakete-konfig.yaml (mit sensor.pakete_stopps und
-#                sensor.pakete_amazon_fotos), Helfer
+#                pakete-konfig.yaml (mit sensor.pakete_stopps,
+#                sensor.pakete_briefe und sensor.pakete_amazon_fotos), Helfer
 #                input_boolean.paket_vor_der_tur,
 #                input_boolean.pakete_meldung_* (pakete-konfig.yaml) und
 #                input_datetime.paket_erkannt_um (Paket-Erkennung der Kamera,
@@ -169,7 +184,7 @@ button_card_templates:
       pk: |
         [[[
           // VERSION bei jeder Aenderung an diesem Block erhoehen (siehe Kopf).
-          const VERSION = 16, vorher = window.__nachtblauPakete;
+          const VERSION = 17, vorher = window.__nachtblauPakete;
           if (vorher && vorher.version === VERSION) { vorher.hass = hass; return vorher; }
 
           // ---------- KONFIGURATION ----------
@@ -184,15 +199,17 @@ button_card_templates:
             tuer: 'input_boolean.paket_vor_der_tur',
             tuerZeit: 'input_datetime.paket_erkannt_um',
             stopps: 'sensor.pakete_stopps',
+            briefe: 'sensor.pakete_briefe',
             fotos: 'sensor.pakete_amazon_fotos',
             // Schalter der Push-Meldungen (pakete-konfig.yaml): Helfer, Titel, Text.
             // Texte einzeilig bei 360 px: Platz 246 px, laengster 237 px (Roboto 12 px,
-            // gemessen 05.12.2026; "Amazon und DHL, noch höchstens 3 Stopps" 233 px)
+            // gemessen 05.12.2026; "Amazon, DHL, GLS, noch höchstens 3 Stopps" 224 px,
+            // gemessen 16.12.2026 mit Roboto 5.3.1, "nach der Zustellung, ..." dort 236 px)
             meldungen: [
               ['input_boolean.pakete_meldung_zustellung', 'In Zustellung', 'kommt heute, Zeitfenster falls bekannt'],
               ['input_boolean.pakete_meldung_abholbereit', 'Abholbereit', 'Abholort, bei Adresse mit Kartenknopf'],
               ['input_boolean.pakete_meldung_problem', 'Probleme', 'Problem mit der Sendung oder Rücksendung'],
-              ['input_boolean.pakete_meldung_stopps', 'Fahrer fast da', 'Amazon und DHL, noch höchstens 3 Stopps'],
+              ['input_boolean.pakete_meldung_stopps', 'Fahrer fast da', 'Amazon, DHL, GLS, noch höchstens 3 Stopps'],
               ['input_boolean.pakete_meldung_zustellfoto', 'Amazon-Zustellfoto', 'nach der Zustellung, mit Foto vom Ablageort'],
             ],
             skript: 'paket_hinzufuegen',
@@ -206,7 +223,7 @@ button_card_templates:
           const TEXT = 'var(--nachtblau-text, #f2f5f8)', TITEL = 'var(--nachtblau-titel, #e7ecf3)', LABEL = 'var(--nachtblau-label, #b4c0cf)', SEK = 'var(--nachtblau-text-sekundaer, #8794a5)';
           const NK = 'var(--nachtblau-neutral-kachel, rgba(255, 255, 255, 0.05))', UK = 'var(--nachtblau-unterkachel, rgba(255, 255, 255, 0.028))';
           const UKR = 'var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06))', RAND = 'var(--nachtblau-huelle-rand, rgba(255, 255, 255, 0.05))';
-          const pk = { version: VERSION, hass, CFG, F, offen: new Set(), form: { dienst: null } };
+          const pk = { version: VERSION, hass, CFG, F, offen: new Set(), form: { dienst: null, auto: false } };
 
           // ---------- Daten ----------
           pk.s = id => pk.hass && pk.hass.states ? pk.hass.states[id] : undefined;
@@ -276,14 +293,16 @@ button_card_templates:
             problem: { text: 'Problem', farbe: ROT, voll: true },
             unknown: { text: 'Unbekannt', farbe: SEK, grau: true },
             // Verschickt, Stand unbekannt: DHL meldet bei Sendungen vom eigenen
-            // Konto (sendungsrichtung ABGEHEND) den Status immer als unknown
-            // (README ha-dhl), neutral wie Angekuendigt
+            // Konto (sendungsrichtung ABGEHEND) den Status als unknown, bis sie
+            // zugestellt oder in eine Packstation eingeworfen sind (README
+            // ha-dhl, Stand 2.1.1), neutral wie Angekuendigt
             versendet: { text: 'Versendet', farbe: SEK, grau: true },
           };
           pk.status = st => STATUS[st] || STATUS.unknown;
           // Status fuer Pille und Verlauf: bei verschickten Sendungen ohne
           // eigenen Status "Versendet", zugestellt "Zugestellt"
           pk.anzeigeStatus = p => {
+            if (pk.briefVermutlich(p)) return 'delivered';
             if (!p.pkAusgehend || (p.status && p.status !== 'unknown')) return p.status;
             return p.delivered === true ? 'delivered' : 'versendet';
           };
@@ -338,9 +357,27 @@ button_card_templates:
           };
 
           // ---------- Gruppen ----------
+          // DHL-Brief (sensor.pakete_briefe, pakete-konfig.yaml): { tag, produkt }
+          // oder null; tag ist der Zustelltag (JJJJ-MM-TT) oder null
+          pk.brief = p => {
+            const s = pk.s(CFG.briefe), m = s && s.attributes ? s.attributes.briefe : null;
+            const x = m && typeof m === 'object' ? m[pk.schluessel(p)] : undefined;
+            return x && typeof x === 'object' ? x : null;
+          };
+          const tagZeit = tag => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(tag || '')); return m ? new Date(+m[1], m[2] - 1, +m[3]).getTime() : null; };
+          // Brief in Zustellung seit einem frueheren Tag: DHL bestaetigt die
+          // Zustellung nie und setzt ihn erst zwei Tage spaeter auf zugestellt;
+          // bis dahin gilt er hier schon als (vermutlich) zugestellt
+          pk.briefVermutlich = p => {
+            if (p.status !== 'out_for_delivery') return false;
+            const b = pk.brief(p), t = b ? tagZeit(b.tag) : null;
+            return t !== null && t < tagBeginn(Date.now());
+          };
+          // Zustellzeitpunkt; beim vermutlich zugestellten Brief der Zustelltag
+          pk.zustellZeit = p => zeit(p.delivered_at) ?? (pk.briefVermutlich(p) ? tagZeit(pk.brief(p).tag) : null);
           pk.gruppe = p => {
             const st = p.status;
-            if (st === 'delivered' || p.delivered === true) return 'zugestellt';
+            if (st === 'delivered' || p.delivered === true || pk.briefVermutlich(p)) return 'zugestellt';
             if (st === 'problem' || st === 'returning') return 'achtung';
             if (st === 'at_pickup_point') return 'abholbereit';
             if (st === 'out_for_delivery' || pk.istHeute(p)) return 'heute';
@@ -352,13 +389,14 @@ button_card_templates:
             pk.alle().forEach(p => g[pk.gruppe(p)].push(p));
             g.heute.sort((a, b) => (b.status === 'out_for_delivery') - (a.status === 'out_for_delivery') || nachPlan(a, b));
             g.unterwegs.sort(nachPlan);
-            g.zugestellt.sort((a, b) => (zeit(b.delivered_at) ?? 0) - (zeit(a.delivered_at) ?? 0));
+            g.zugestellt.sort((a, b) => (pk.zustellZeit(b) ?? 0) - (pk.zustellZeit(a) ?? 0));
             return g;
           };
           // Stopps (sensor.pakete_stopps, pakete-konfig.yaml): nur bei
           // Sendungen in Zustellung, Schluessel wie pk.schluessel. Ergebnis
           // { n, mindestens, naechster } oder null. naechster setzt der Sensor
-          // je Dienst (Amazon 0, DHL 1), deshalb hier keine Zahl umrechnen.
+          // je Dienst (Amazon 0, DHL und GLS 1, der Fahrer-Tracker selbst),
+          // deshalb hier keine Zahl umrechnen.
           pk.stopps = p => {
             if (p.status !== 'out_for_delivery') return null;
             const s = pk.s(CFG.stopps), m = s && s.attributes ? s.attributes.stopps : null;
@@ -401,15 +439,18 @@ button_card_templates:
           // per track_parcel/update_contents), sonst der Absender.
           // Bei verschickten Sendungen statt des Absenders der Empfaenger.
           pk.zusatz = p => String(p.contents || (p.pkAusgehend ? (p.receiver ? 'an ' + p.receiver : '') : p.sender) || '').trim();
-          pk.zeilenTitel = (p, c = LABEL) => `${pk.esc(pk.dienst(p).name)}${pk.zusatz(p) ? `<span style="font-weight:400;color:${c};"> · ${pk.esc(pk.zusatz(p))}</span>` : ''}`;
+          // Dienst, bei einem DHL-Brief "DHL-Brief"
+          pk.dienstName = p => pk.dienst(p).name + (pk.brief(p) ? '-Brief' : '');
+          pk.zeilenTitel = (p, c = LABEL) => `${pk.esc(pk.dienstName(p))}${pk.zusatz(p) ? `<span style="font-weight:400;color:${c};"> · ${pk.esc(pk.zusatz(p))}</span>` : ''}`;
           pk.nummer = (p, c, px) => p.barcode ? `<span style="display:block;font-size:${px}px;line-height:1.3;color:${c};font-variant-numeric:tabular-nums;overflow-wrap:anywhere;">${pk.esc(String(p.barcode))}</span>` : '';
           // Fliesstext (Achtung-Liste): Dienst, Absender, Nummer
-          pk.kennung = p => [pk.dienst(p).name, p.sender, p.barcode].filter(Boolean).map(String).join(' · ');
+          pk.kennung = p => [pk.dienstName(p), p.sender, p.barcode].filter(Boolean).map(String).join(' · ');
           pk.unter = p => {
             const g = pk.gruppe(p), fe = pk.fenster(p);
             // Rueckgabe beim Absender angekommen: Hermes (ab 2.1.0) laesst den
             // Status auf returning und setzt delivered und delivered_at
-            if (g === 'zugestellt') { const t = zeit(p.delivered_at), w = p.status === 'returning' ? 'beim Absender' : 'zugestellt'; return (t === null ? w : w + ' ' + pk.wann(t)) + (pk.foto(p) ? ' · Foto' : ''); }
+            // Brief: DHL kennt nur den Zustelltag, nie die Zustellung selbst
+            if (g === 'zugestellt') { const t = pk.zustellZeit(p), w = p.status === 'returning' ? 'beim Absender' : pk.brief(p) ? 'vermutlich zugestellt' : 'zugestellt'; return (t === null ? w : w + ' ' + pk.wann(t)) + (pk.foto(p) ? ' · Foto' : ''); }
             // Verschickt, noch unterwegs: Text des Dienstes und dessen Zeitpunkt
             // ("Einlieferung in Packstation · heute 15:29"), dazu ein Zeitfenster,
             // falls der Dienst eines nennt
@@ -757,7 +798,7 @@ button_card_templates:
             + '--mdc-dialog-scrim-color: rgba(0,0,0,0.62);'
             + '--popup-min-width: min(100vw, 720px);--popup-max-width: min(100vw, 720px);';
           pk.formularOeffnen = () => {
-            pk.form = { dienst: null };
+            pk.form = { dienst: null, auto: false };
             if (!window.browser_mod) return;
             window.browser_mod.service('popup', {
               title: 'Sendung hinzufügen',
@@ -765,20 +806,25 @@ button_card_templates:
               content: { type: 'custom:button-card', template: 'pakete_popup' },
             });
           };
-          const FORM_DIENSTE = [['dhl', 'DHL'], ['hermes', 'Hermes'], ['gls', 'GLS'], ['ups', 'UPS']];
+          const FORM_DIENSTE = [['dhl', 'DHL'], ['dpd', 'DPD'], ['hermes', 'Hermes'], ['gls', 'GLS'], ['ups', 'UPS']];
           pk.vorschlag = n => {
             if (/^1Z[0-9A-Z]{16}$/.test(n)) return ['ups', 'UPS erkannt (beginnt mit 1Z).'];
             if (/^(JJD|3S|CR|LX)/.test(n)) return ['dhl', 'DHL erkannt.'];
             if (/^\d{10}$/.test(n)) return ['dhl', 'Zehn Ziffern: DHL Express.'];
-            if (/^H\d{19}$/.test(n) || /^\d{14}$/.test(n)) return ['hermes', 'Hermes vorgeschlagen. Bitte prüfen.'];
+            if (/^H\d{19}$/.test(n)) return ['hermes', 'Hermes erkannt (H und 19 Ziffern).'];
+            // 14 Ziffern: DPD (README ha-dpd) und die meisten Hermes-Nummern
+            // (README ha-hermes), nicht zu unterscheiden
+            if (/^\d{14}$/.test(n)) return [null, '14 Ziffern: Hermes oder DPD. Bitte wählen.'];
             return [null, n ? 'Kein eindeutiges Muster. Bitte den Dienst wählen.' : 'Nummer eingeben, der Dienst wird vorgeschlagen.'];
           };
           const chipStil = an => an
             ? 'color:#132a3c;background:#7fb3d5;border:1px solid var(--nachtblau-fuellung-rand-blau, rgba(127, 179, 213, 0.5));'
             : `color:${LABEL};background:${NK};border:1px solid ${UKR};`;
-          pk.waehle = (el, d) => {
+          // auto: vom Vorschlag gewaehlt (pk.eingabe), sonst von Hand
+          pk.waehle = (el, d, auto) => {
             const root = el.getRootNode();
             pk.form.dienst = d;
+            pk.form.auto = auto === true;
             root.querySelectorAll('[data-pk-dienst]').forEach(c => { const an = c.dataset.pkDienst === d; c.setAttribute('aria-pressed', String(an)); c.style.cssText = c.dataset.pkBasis + chipStil(an); });
             pk.pruefe(root);
           };
@@ -792,8 +838,14 @@ button_card_templates:
             const root = el.getRootNode(), n = el.value.replace(/\s/g, '').toUpperCase(), v = pk.vorschlag(n);
             const m = root.querySelector('[data-pk-erkannt]');
             if (m) m.textContent = v[1];
-            if (v[0]) { const chip = root.querySelector(`[data-pk-dienst="${v[0]}"]`); if (chip) pk.waehle(chip, v[0]); }
-            else pk.pruefe(root);
+            if (v[0]) { const chip = root.querySelector(`[data-pk-dienst="${v[0]}"]`); if (chip) pk.waehle(chip, v[0], true); }
+            // Ohne eindeutigen Vorschlag faellt nur eine vorgeschlagene Wahl
+            // weg (z. B. DHL bei 10 Ziffern, dann weiter auf 14), keine eigene
+            else if (pk.form.auto) {
+              pk.form.dienst = null; pk.form.auto = false;
+              root.querySelectorAll('[data-pk-dienst]').forEach(c => { c.setAttribute('aria-pressed', 'false'); c.style.cssText = c.dataset.pkBasis + chipStil(false); });
+              pk.pruefe(root);
+            } else pk.pruefe(root);
           };
           pk.senden = el => {
             const root = el.getRootNode(), feld = root.querySelector('input[data-pk-nummer]'), m = root.querySelector('[data-pk-meldung]');
@@ -810,8 +862,7 @@ button_card_templates:
           // Tastenkuerzel des HA-Frontends aus (wie fahrzeiten-templates.yaml).
           pk.formular = () => {
             const basis = `${F}font-size:13.5px;font-weight:700;padding:8px 12px;border-radius:11px;cursor:pointer;white-space:nowrap;`;
-            const chips = FORM_DIENSTE.map(([d, t]) => `<span data-pk-dienst="${d}" data-pk-basis="${basis}" aria-pressed="false" ${pk.tippAttr(`window.__nachtblauPakete.waehle(this,'${d}')`)} style="${basis}${chipStil(false)}">${t}</span>`).join('')
-              + `<span title="DPD nur über das myDPD-Konto" style="${basis}cursor:not-allowed;color:${SEK};background:transparent;border:1px dashed ${UKR};">DPD</span>`;
+            const chips = FORM_DIENSTE.map(([d, t]) => `<span data-pk-dienst="${d}" data-pk-basis="${basis}" aria-pressed="false" ${pk.tippAttr(`window.__nachtblauPakete.waehle(this,'${d}')`)} style="${basis}${chipStil(false)}">${t}</span>`).join('');
             return pk.block(`
               <div style="display:flex;flex-direction:column;gap:6px;">
                 <label for="pk-nummer" style="font-size:12.5px;font-weight:600;color:${LABEL};">Sendungsnummer</label>
@@ -833,7 +884,7 @@ button_card_templates:
                 <div role="group" aria-label="Paketdienst" style="display:flex;flex-wrap:wrap;gap:6px;">${chips}</div>
                 <div data-pk-erkannt style="font-size:12px;color:${SEK};">Nummer eingeben, der Dienst wird vorgeschlagen.</div>
               </div>
-              <div style="font-size:12px;line-height:1.4;color:${SEK};"><b style="color:${LABEL};font-weight:600;">DPD</b> lässt sich nicht von Hand eintragen: die Sendung in myDPD hinzufügen, dann kommt sie über das Konto. Sendungen aus den Konten von DHL, DPD, Hermes und Amazon erscheinen von selbst.</div>
+              <div style="font-size:12px;line-height:1.4;color:${SEK};">Sendungen aus den Konten von DHL, DPD, Hermes und Amazon erscheinen von selbst. DPD trägt die Nummer zusätzlich im myDPD-Konto ein.</div>
               <span data-pk-senden aria-disabled="true" ${pk.tippAttr('window.__nachtblauPakete.senden(this)')} style="${F}display:block;text-align:center;font-size:14px;font-weight:700;padding:11px 14px;border-radius:13px;cursor:pointer;opacity:0.45;color:#132a3c;background:#7fb3d5;border:1px solid var(--nachtblau-fuellung-rand-blau, rgba(127, 179, 213, 0.5));">Verfolgen</span>
               <div data-pk-meldung role="status" aria-live="polite" style="font-size:12.5px;min-height:1.4em;color:${SEK};"></div>`);
           };
