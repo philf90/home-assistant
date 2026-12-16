@@ -22,27 +22,37 @@
 #   sensor.pakete_in_zustellung  Zahl der Sendungen mit Status
 #                                out_for_delivery, je Sendungsnummer einmal
 #                                (Amazon und Zusteller koennen dieselbe
-#                                Sendung melden); steuert zusammen mit
+#                                Sendung melden), ohne DHL-Briefe nach ihrem
+#                                Zustelltag (sensor.pakete_briefe); steuert
+#                                zusammen mit
 #                                sensor.parcel_aggregator_awaiting_pickup die
 #                                Sichtbarkeit der Home-Karte (pakete-karte.yaml)
 #   sensor.pakete_stopps         Stopps des Fahrers bis zur Zustellung je
 #                                Sendung in Zustellung, von Amazon (nur die
-#                                eigene Flotte) und DHL (ab 2.1.0, nur
-#                                Deutschland mit Live-Tracking); Stand der
-#                                letzten Abfrage. Zustand: Zahl solcher
-#                                Sendungen, Attribut stopps: {Nummer: {n,
-#                                mindestens, naechster, dienst}}. Liest
+#                                eigene Flotte), DHL (ab 2.1.0) und GLS (ab
+#                                2.1.0); vom Fahrer-Tracker der Integration,
+#                                sonst aus der Sendung (Stand der letzten
+#                                Abfrage). Zustand: Zahl solcher Sendungen,
+#                                Attribut stopps: {Nummer: {n, mindestens,
+#                                naechster, dienst, quelle}}. Liest
 #                                pakete-templates.yaml fuer "noch 3 Stopps"
+#   sensor.pakete_briefe         Briefe mit Sendungsverfolgung bei DHL (ab
+#                                2.1.1, z. B. Kompaktbrief mit DataMatrix);
+#                                Zustand: Zahl, Attribut briefe: {Nummer:
+#                                {tag, produkt}}, tag = Tag, an dem der Brief
+#                                in die Zustellung ging (sonst null). Liest
+#                                pakete-templates.yaml fuer "DHL-Brief" und
+#                                "vermutlich zugestellt"
 #   sensor.pakete_amazon_fotos   Zustellfoto je zugestellter Amazon-Sendung
 #                                (nur Amazons eigene Flotte); Zustand: Zahl
 #                                der Fotos, Attribut fotos: {Nummer:
 #                                Bild-Entitaet}. Liest pakete-templates.yaml
 #                                fuer das Foto in "Zuletzt zugestellt"
-#   script.paket_hinzufuegen     traegt eine Sendungsnummer bei DHL, Hermes,
-#                                GLS oder UPS ein (Formular "+ Sendung");
-#                                Felder nummer, dienst (dhl, hermes, gls,
-#                                ups) und inhalt (optional, geht als
-#                                contents an track_parcel)
+#   script.paket_hinzufuegen     traegt eine Sendungsnummer bei DHL, DPD,
+#                                Hermes, GLS oder UPS ein (Formular "+
+#                                Sendung"); Felder nummer, dienst (dhl, dpd,
+#                                hermes, gls, ups) und inhalt (optional, geht
+#                                als contents an track_parcel)
 #   automation "Pakete: Meldungen"
 #                                meldet "in Zustellung", "abholbereit" und
 #                                Probleme fuer alle Paketdienste zugleich,
@@ -51,9 +61,10 @@
 #                                Oeffnungszeiten" (Apple Karten), wenn eine
 #                                Adresse mit PLZ bekannt ist (bei DHL aus dem
 #                                Verlauf); alle Meldungen nennen den Inhalt,
-#                                falls bekannt, in einer zweiten Zeile
+#                                falls bekannt, in einer zweiten Zeile; ein
+#                                DHL-Brief heisst im Titel "DHL-Brief"
 #   automation "Pakete: Fahrer fast da"
-#                                meldet je Sendung (Amazon, DHL) einmal,
+#                                meldet je Sendung (Amazon, DHL, GLS) einmal,
 #                                sobald der Fahrer nur noch schwelle (3)
 #                                Stopps oder weniger vor ihr hat oder sie der
 #                                naechste Stopp ist; liest sensor.pakete_stopps
@@ -70,15 +81,19 @@
 # Neuladen beide alten Eintraege unter Einstellungen -> Entitaeten loeschen
 # (sie stehen dort als "nicht mehr bereitgestellt").
 #
-# Aktionen und Felder aus den READMEs der Integrationen (Stand 23.11.2026,
-# DHL, Hermes, UPS 2.0.0, GLS 2.0.1); contents ist ueberall optional:
+# Aktionen und Felder aus den READMEs der Integrationen (Stand 16.12.2026,
+# DHL 2.1.1, DPD 3.2.0, Hermes 2.2.0, GLS 2.2.2, UPS 2.0.0); contents ist
+# ueberall optional:
 #   dhl.track_parcel      tracking_code, direction, contents, config_entry_id
+#   dpd.track_parcel      tracking_code, contents, config_entry_id (nur bei
+#                         mehreren Konten); traegt die Nummer im myDPD-Konto
+#                         ein wie die App (DPD Deutschland ab 3.1.0) und
+#                         scheitert mit Meldung, wenn DPD sie nicht kennt
 #   hermes.track_parcel   tracking_code, contents; wirkt nur auf den
 #                         Nummern-Hub, nie auf das Hermes-Konto
 #   gls.track_parcel      tracking_code, postal_code (optional, waehlt den
 #                         Hub bei mehreren PLZ), contents
 #   ups.track_parcel      tracking_code, contents
-# DPD hat keine solche Aktion; DPD-Sendungen kommen nur ueber das myDPD-Konto.
 #
 # Einrichtung der Integrationen (je einmal, Einstellungen -> Geraete &
 # Dienste -> Integration hinzufuegen):
@@ -90,17 +105,28 @@
 #            Optional unter "Konfigurieren": "Zusteller auf der Karte
 #            verfolgen" (ab 2.1.0, nur Deutschland). Dann kommen die Stopps
 #            alle 2 statt alle 15 Minuten; die Stopps selbst gibt es auch ohne.
+#            Briefe mit Sendungsverfolgung zeigt DHL ab 2.1.1 wie Pakete
+#            (siehe sensor.pakete_briefe).
 #   DPD      Land Deutschland, E-Mail und Passwort von myDPD
 #   Hermes   "Hermes account" UND "Tracking codes" (Nummern-Hub fuer das
 #            Formular)
-#   GLS      Land Deutschland und Liefer-PLZ
+#   GLS      Land Deutschland und Liefer-PLZ. Unter "Konfigurieren"
+#            "Fahrer auf der Karte verfolgen" einschalten (ab 2.2.0): In
+#            Deutschland kommen Stopps und Ankunftsfenster nur ueber GLS'
+#            Live-Dienst, und den fragt die Integration nur mit dieser Option
+#            (README ha-gls, ARCHITECTURE.md "Live delivery")
 #   UPS      nichts auszufuellen
 #   Amazon   Land Deutschland, Login im Browser, Adresse der Seite
-#            .../ap/maplanding einfuegen; Uebergabe an Zusteller anlassen
+#            .../ap/maplanding einfuegen; Uebergabe an Zusteller anlassen.
+#            Optional "Follow the Amazon driver on the map" (ab 1.2.0): Stopps
+#            jede Minute statt alle 15 Minuten
 #   Parcel Aggregator  nichts auszufuellen
 # In jeder Paket-Integration unter "Konfigurieren" die Option "Parcel
 # history" einschalten, sonst zeigt die View keinen Verlauf (und bei DHL
 # fehlt die Adresse fuer den Kartenknopf).
+#
+# Neu am 16.12.2026: sensor.pakete_briefe. Wer die Fassung vom 05.12.2026
+# eingebunden hat, uebernimmt die Datei ganz; zu loeschen ist nichts.
 #
 # Anpassen:
 #   - notify.mobile_app_iphone: eigenes Geraet (Platzhalter, siehe oben)
@@ -121,8 +147,8 @@
 # Den Sensor "Pakete in Zustellung" kann man stattdessen auch in der UI
 # anlegen (Einstellungen -> Geraete & Dienste -> Helfer -> Template ->
 # Template-Sensor, Zustand wie unten); dann ihn hier weglassen. "Pakete
-# Stopps" und "Pakete Amazon Fotos" brauchen YAML, weil der UI-Helfer keine
-# Attribute kennt.
+# Stopps", "Pakete Briefe" und "Pakete Amazon Fotos" brauchen YAML, weil der
+# UI-Helfer keine Attribute kennt.
 #
 # Ohne Paket: Skript und Automation einzeln einfuegen (Neues Skript bzw. Neue
 # Automation -> Drei-Punkte-Menue -> In YAML bearbeiten). Einzufuegen ist beim
@@ -158,29 +184,54 @@ template:
         unique_id: pakete_in_zustellung
         icon: mdi:truck-delivery
         state_class: measurement
-        # Ohne Parcel Aggregator 0, die Home-Karte bleibt dann verborgen
+        # Ohne Parcel Aggregator 0, die Home-Karte bleibt dann verborgen.
+        # Ein DHL-Brief zaehlt nur an seinem Zustelltag (sensor.pakete_briefe):
+        # DHL bestaetigt die Zustellung eines Briefs nie und laesst ihn bis
+        # zwei Tage danach auf out_for_delivery. now() rechnet den Wechsel um
+        # Mitternacht nach.
         state: >-
-          {% set p = (state_attr('sensor.parcel_aggregator_incoming_parcels', 'parcels') or [])
-             | selectattr('status', 'eq', 'out_for_delivery') | list %}
-          {% set mit = p | selectattr('barcode') | map(attribute='barcode') | map('string')
-             | map('replace', ' ', '') | map('upper') | unique | list | count %}
-          {{ mit + (p | rejectattr('barcode') | list | count) }}
+          {%- set briefe = state_attr('sensor.pakete_briefe', 'briefe') or {} %}
+          {%- set heute = now().date() | string %}
+          {%- set ns = namespace(k=[], ohne=0) %}
+          {%- for p in (state_attr('sensor.parcel_aggregator_incoming_parcels', 'parcels') or []) if p.get('status') == 'out_for_delivery' %}
+            {%- set k = (p.barcode | string | regex_replace('\s', '') | upper) if p.get('barcode') else '' %}
+            {%- set b = briefe.get(k) if k else none %}
+            {%- if not (b is mapping and b.get('tag') is string and b.get('tag') < heute) %}
+              {%- if not k %}{% set ns.ohne = ns.ohne + 1 %}
+              {%- elif k not in ns.k %}{% set ns.k = ns.k + [k] %}{% endif %}
+            {%- endif %}
+          {%- endfor %}
+          {{ ns.k | count + ns.ohne }}
 
-      # Stopps bis zur Zustellung, je Sendungsnummer. Beide Dienste tragen
-      # sie nur in raw, das der Aggregator weglaesst; gelesen wird deshalb die
-      # Paketliste der Sensoren beider Integrationen (keine Entity-ID noetig).
-      #   Amazon (README ha-amazon "Stops away", ab 0.9.0): raw.stops_away,
-      #     nur eigene Flotte, 0 heisst "du bist der naechste Halt"
-      #   DHL (README ha-dhl "Stops away", ab 2.1.0): raw.stops_away und
-      #     raw.stops_away_is_minimum, nur Deutschland und nur, wenn DHL das
-      #     Live-Tracking freigibt (Paket im Konto, an den Kontoinhaber
-      #     adressiert). Genau erst fuer die letzten Stopps, sonst "mehr als
-      #     10/20/.../50" mit is_minimum true. 1 ist der naechste Stopp: so
-      #     setzt ha-dhl das Attribut next_stop am Tracker (Quelltext 2.1.0);
-      #     live gesehen sind laut Entwickler bisher nur "mehr als 20" und
-      #     "mehr als 10"
+      # Stopps bis zur Zustellung, je Sendungsnummer, von Amazon, DHL und GLS.
+      # Zwei Quellen je Dienst, die spaetere gewinnt:
+      #   sendung  raw der Paketliste (der Aggregator laesst raw weg, deshalb
+      #            die Sensoren der Integrationen, keine Entity-ID noetig);
+      #            Stand der letzten Abfrage
+      #     Amazon (README ha-amazon "Stops away", ab 0.9.0): raw.stops_away,
+      #       nur eigene Flotte, 0 heisst "du bist der naechste Halt"
+      #     DHL (README ha-dhl "Stops away", ab 2.1.0): raw.stops_away und
+      #       raw.stops_away_is_minimum, nur Deutschland und nur, wenn DHL das
+      #       Live-Tracking freigibt (Paket im Konto, an den Kontoinhaber
+      #       adressiert). Genau erst fuer die letzten Stopps, sonst "mehr als
+      #       10/20/.../50" mit is_minimum true. 1 ist der naechste Stopp
+      #       (Quelltext 2.1.0, next_stop am Tracker)
+      #     GLS (README ha-gls, ab 2.1.0): raw.stops_away aus remainingStops,
+      #       Niederlande und Deutschland; 1 ist der naechste Stopp (wie
+      #       next_stop am Tracker, Quelltext 2.2.2). In Deutschland bisher nie
+      #       gefuellt gesehen (ARCHITECTURE.md ha-gls), dort zaehlt der Tracker
+      #   fahrer   device_tracker je Sendung in Zustellung, nur mit der Option
+      #            "Fahrer/Zusteller auf der Karte verfolgen" der Integration
+      #            (Amazon ab 1.2.0 jede Minute, DHL ab 2.1.0 und GLS ab 2.2.0
+      #            alle 2 Minuten); Attribute barcode, stops_remaining,
+      #            next_stop, bei DHL stops_remaining_is_minimum. Ohne Position
+      #            ist der Tracker unavailable und zaehlt nicht. GLS fragt nur
+      #            hier seinen Live-Dienst ab, deshalb kommen die Stopps in
+      #            Deutschland nur mit der Option
+      # 0 ohne "naechster" (DHL, GLS) ist nicht beschrieben und zaehlt nicht.
       # Je Nummer: n (Zahl wie vom Dienst), mindestens ("mehr als n"),
-      # naechster (die Sendung ist der naechste Stopp), dienst (Integration).
+      # naechster (die Sendung ist der naechste Stopp, so wie der Dienst es
+      # sagt), dienst (Integration), quelle (sendung oder fahrer).
       # Schluessel wie in pakete-templates.yaml (pk.schluessel):
       # Sendungsnummer ohne Leerraum, gross geschrieben. Die Schleife steht
       # in state und attributes, weil beide Templates getrennt gerendert
@@ -190,31 +241,103 @@ template:
         icon: mdi:map-marker-distance
         state: >-
           {%- set ns = namespace(m={}) %}
-          {%- for dom in ['amazon_orders', 'dhl'] %}
+          {%- for dom in ['amazon_orders', 'dhl', 'gls'] %}
             {%- for s in expand(integration_entities(dom) | select('match', 'sensor\.') | list) %}
               {%- for p in (s.attributes.get('parcels') or []) if p.get('status') == 'out_for_delivery' and p.get('barcode') %}
                 {%- set r = p.get('raw') or {} %}
                 {%- set n = r.get('stops_away') %}
-                {%- if n is number and n is not boolean and n >= 0 %}
+                {%- set mind = r.get('stops_away_is_minimum') is true %}
+                {%- set naechster = (n == 0) if dom == 'amazon_orders' else (n == 1 and not mind) %}
+                {%- if n is number and n is not boolean and (n > 0 or naechster) %}
                   {%- set ns.m = dict(ns.m, **{(p.barcode | string | regex_replace('\s', '') | upper): 1}) %}
                 {%- endif %}
               {%- endfor %}
+            {%- endfor %}
+            {%- for t in expand(integration_entities(dom) | select('match', 'device_tracker\.') | list) if t.state not in ['unavailable', 'unknown'] and t.attributes.get('barcode') %}
+              {%- set n = t.attributes.get('stops_remaining') %}
+              {%- set mind = t.attributes.get('stops_remaining_is_minimum') is true %}
+              {%- set naechster = t.attributes.get('next_stop') is true %}
+              {%- if n is number and n is not boolean and (n > 0 or naechster) %}
+                {%- set ns.m = dict(ns.m, **{(t.attributes.barcode | string | regex_replace('\s', '') | upper): 1}) %}
+              {%- endif %}
             {%- endfor %}
           {%- endfor %}
           {{ ns.m | count }}
         attributes:
           stopps: >-
             {%- set ns = namespace(m={}) %}
-            {%- for dom in ['amazon_orders', 'dhl'] %}
+            {%- for dom in ['amazon_orders', 'dhl', 'gls'] %}
               {%- for s in expand(integration_entities(dom) | select('match', 'sensor\.') | list) %}
                 {%- for p in (s.attributes.get('parcels') or []) if p.get('status') == 'out_for_delivery' and p.get('barcode') %}
                   {%- set r = p.get('raw') or {} %}
                   {%- set n = r.get('stops_away') %}
-                  {%- if n is number and n is not boolean and n >= 0 %}
-                    {%- set mind = r.get('stops_away_is_minimum') is true %}
-                    {%- set ns.m = dict(ns.m, **{(p.barcode | string | regex_replace('\s', '') | upper): {'n': n | int, 'mindestens': mind, 'naechster': (n == 0) if dom == 'amazon_orders' else (n == 1 and not mind), 'dienst': dom}}) %}
+                  {%- set mind = r.get('stops_away_is_minimum') is true %}
+                  {%- set naechster = (n == 0) if dom == 'amazon_orders' else (n == 1 and not mind) %}
+                  {%- if n is number and n is not boolean and (n > 0 or naechster) %}
+                    {%- set ns.m = dict(ns.m, **{(p.barcode | string | regex_replace('\s', '') | upper): {'n': n | int, 'mindestens': mind, 'naechster': naechster, 'dienst': dom, 'quelle': 'sendung'}}) %}
                   {%- endif %}
                 {%- endfor %}
+              {%- endfor %}
+              {%- for t in expand(integration_entities(dom) | select('match', 'device_tracker\.') | list) if t.state not in ['unavailable', 'unknown'] and t.attributes.get('barcode') %}
+                {%- set n = t.attributes.get('stops_remaining') %}
+                {%- set mind = t.attributes.get('stops_remaining_is_minimum') is true %}
+                {%- set naechster = t.attributes.get('next_stop') is true %}
+                {%- if n is number and n is not boolean and (n > 0 or naechster) %}
+                  {%- set ns.m = dict(ns.m, **{(t.attributes.barcode | string | regex_replace('\s', '') | upper): {'n': n | int, 'mindestens': mind, 'naechster': naechster, 'dienst': dom, 'quelle': 'fahrer'}}) %}
+                {%- endif %}
+              {%- endfor %}
+            {%- endfor %}
+            {{ ns.m }}
+
+      # Briefe mit Sendungsverfolgung (DHL ab 2.1.1, README ha-dhl, z. B.
+      # Kompaktbrief mit DataMatrix-Frankierung): angekuendigt, unterwegs, dann
+      # out_for_delivery, sobald er in die Zustellung geht. Eine Zustellung
+      # bestaetigt DHL nie; die Integration setzt den Brief zwei Tage nach dem
+      # Zustelltag auf delivered (delivered_at = Beginn des Zustelltags).
+      # Erkennung wie ha-dhl (Quelltext 2.1.1, _is_tracked_letter):
+      # raw.sendungsdetails.briefSendung oder eingeschraenkteVerfolgung wahr
+      # und sendungsverlauf.maximalFortschritt 2. Der Aggregator laesst raw
+      # weg, deshalb wie bei den Stopps die Sensoren der DHL-Integration.
+      # Je Nummer: tag (Tag, an dem der Brief in die Zustellung ging,
+      # JJJJ-MM-TT, nur bei out_for_delivery, sonst null; aus "am 14.12.2026
+      # in die Zustellung", sonst aus datumAktuellerStatus, wie ha-dhl) und
+      # produkt (produktName, z. B. "Kompaktbrief", sonst null).
+      - name: Pakete Briefe
+        unique_id: pakete_briefe
+        icon: mdi:email-fast-outline
+        state: >-
+          {%- set ns = namespace(m=[]) %}
+          {%- for s in expand(integration_entities('dhl') | select('match', 'sensor\.') | list) %}
+            {%- for p in (s.attributes.get('parcels') or []) if p.get('barcode') %}
+              {%- set d = (p.get('raw') or {}).get('sendungsdetails') %}
+              {%- set v = d.get('sendungsverlauf') if d is mapping else none %}
+              {%- if d is mapping and (d.get('briefSendung') is true or d.get('eingeschraenkteVerfolgung') is true) and v is mapping and (v.get('maximalFortschritt') | int(-1)) == 2 %}
+                {%- set k = p.barcode | string | regex_replace('\s', '') | upper %}
+                {%- if k not in ns.m %}{% set ns.m = ns.m + [k] %}{% endif %}
+              {%- endif %}
+            {%- endfor %}
+          {%- endfor %}
+          {{ ns.m | count }}
+        attributes:
+          briefe: >-
+            {%- set ns = namespace(m={}) %}
+            {%- for s in expand(integration_entities('dhl') | select('match', 'sensor\.') | list) %}
+              {%- for p in (s.attributes.get('parcels') or []) if p.get('barcode') %}
+                {%- set d = (p.get('raw') or {}).get('sendungsdetails') %}
+                {%- set v = d.get('sendungsverlauf') if d is mapping else none %}
+                {%- if d is mapping and (d.get('briefSendung') is true or d.get('eingeschraenkteVerfolgung') is true) and v is mapping and (v.get('maximalFortschritt') | int(-1)) == 2 %}
+                  {%- set tag = none %}
+                  {%- if p.get('status') == 'out_for_delivery' %}
+                    {%- set m = (v.get('status') | regex_findall('am (\d{1,2})\.(\d{1,2})\.(\d{4}) in die Zustellung', True)) if v.get('status') is string else [] %}
+                    {%- set z = v.get('datumAktuellerStatus') | as_datetime(none) if v.get('datumAktuellerStatus') is string else none %}
+                    {%- if m %}
+                      {%- set tag = '%04d-%02d-%02d' | format(m[0][2] | int, m[0][1] | int, m[0][0] | int) %}
+                    {%- elif z %}
+                      {%- set tag = ((z | as_local) if z.tzinfo else z).date() | string %}
+                    {%- endif %}
+                  {%- endif %}
+                  {%- set ns.m = dict(ns.m, **{(p.barcode | string | regex_replace('\s', '') | upper): {'tag': tag, 'produkt': d.get('produktName') if d.get('produktName') is string else none}}) %}
+                {%- endif %}
               {%- endfor %}
             {%- endfor %}
             {{ ns.m }}
@@ -256,8 +379,8 @@ script:
     alias: "Pakete: Sendung hinzufügen"
     description: >-
       Pakete-View, Formular "+ Sendung": traegt eine Sendungsnummer bei der
-      passenden Paket-Integration ein. DPD fehlt, weil ha-dpd keine Aktion
-      zum Hinzufuegen hat.
+      passenden Paket-Integration ein. DPD traegt sie im myDPD-Konto ein
+      (ab DPD 3.1.0 auch fuer DPD Deutschland).
     icon: mdi:package-variant-plus
     mode: queued
     fields:
@@ -276,6 +399,8 @@ script:
             options:
               - label: DHL
                 value: dhl
+              - label: DPD
+                value: dpd
               - label: Hermes
                 value: hermes
               - label: GLS
@@ -302,6 +427,12 @@ script:
           - conditions: "{{ dienst == 'dhl' }}"
             sequence:
               - action: dhl.track_parcel
+                data: "{{ daten }}"
+          # Wartet auf die naechste Abfrage und scheitert mit Meldung, wenn
+          # DPD die Nummer nicht kennt (README ha-dpd); das Formular zeigt sie
+          - conditions: "{{ dienst == 'dpd' }}"
+            sequence:
+              - action: dpd.track_parcel
                 data: "{{ daten }}"
           - conditions: "{{ dienst == 'hermes' }}"
             sequence:
@@ -385,6 +516,11 @@ automation:
     # bevor die Bedingungen geprueft werden (in HA getestet). Laut Parcel
     # Aggregator sind beide Felder immer da (Wert oder null); .get() sichert den
     # Fall ab, dass ein Paketdienst sie weglaesst.
+    # brief: Sendung ist ein DHL-Brief (sensor.pakete_briefe), dann heisst der
+    # Dienst im Titel "DHL-Brief". Der Sensor kennt den Brief, sobald DHL ihn
+    # einmal gemeldet hat; erscheint er erst in Zustellung, kann die erste
+    # Meldung noch "DHL" sagen (DHL feuert das Ereignis vor dem Aktualisieren
+    # seiner Sensoren).
     # name: Absender (falls bekannt) und die ganze Sendungsnummer wie in der
     # Paketzeile der View, z. B. "Versandhaus · JJD000390007855342"; der
     # Dienst steht schon im Titel. Ohne beides "Sendung".
@@ -396,6 +532,8 @@ automation:
     variables:
       ziel: /dashboard-home/pakete
       p: "{{ trigger.event.data }}"
+      brief: >-
+        {{ (trigger.event.data.get('barcode') or '') | string | regex_replace('\s', '') | upper in (state_attr('sensor.pakete_briefe', 'briefe') or {}) }}
       name: "{{ [trigger.event.data.get('sender') or '', trigger.event.data.get('barcode') or ''] | map('string') | select | join(' · ') or 'Sendung' }}"
       inhalt: "{{ (trigger.event.data.get('contents') or '') | string | trim | truncate(60, False, '…', 0) }}"
       fenster: >-
@@ -411,7 +549,7 @@ automation:
       - action: notify.mobile_app_iphone
         data:
           title: >-
-            {{ {'zustellung': 'In Zustellung', 'abholbereit': 'Abholbereit', 'problem': 'Problem mit Sendung'}[trigger.id] }} · {{ p.carrier }}
+            {{ {'zustellung': 'In Zustellung', 'abholbereit': 'Abholbereit', 'problem': 'Problem mit Sendung'}[trigger.id] }} · {{ p.carrier }}{{ '-Brief' if brief }}
           message: >-
             {% if trigger.id == 'zustellung' %}{{ name }} kommt heute{{ ', ' ~ fenster if fenster }}.{% elif trigger.id == 'abholbereit' %}{{ name }} liegt bereit{{ ': ' ~ p.pickup_point if p.pickup_point }}.{% else %}{{ name }}: {{ (p.raw_status or p.new_status) | string | regex_replace('<[^>]*>', '') }}{% endif %}{{ '\nInhalt: ' ~ inhalt if inhalt }}
           data:
@@ -448,11 +586,12 @@ automation:
     alias: "Pakete: Fahrer fast da"
     description: >-
       Pakete-View: meldet aufs Handy, sobald der Fahrer (Amazons eigene
-      Flotte oder DHL) nur noch wenige Stopps (Variable schwelle) vor einer
-      Sendung hat oder sie der naechste Stopp ist, je Sendung einmal. Quelle
-      ist sensor.pakete_stopps; die Zahl ist so frisch wie die letzte Abfrage
-      des Dienstes (Amazon alle 15 Minuten in Zustellung, DHL alle 15 oder,
-      mit der Option "Zusteller auf der Karte verfolgen", alle 2 Minuten).
+      Flotte, DHL oder GLS) nur noch wenige Stopps (Variable schwelle) vor
+      einer Sendung hat oder sie der naechste Stopp ist, je Sendung einmal.
+      Quelle ist sensor.pakete_stopps; die Zahl ist so frisch wie der
+      Fahrer-Tracker der Integration (Amazon jede Minute, DHL und GLS alle 2
+      Minuten, je mit der Option "Fahrer auf der Karte verfolgen"), sonst wie
+      die letzte Abfrage der Sendung (meist alle 15 Minuten).
     mode: queued
     max: 10
     triggers:
@@ -475,7 +614,7 @@ automation:
       # da); weitere Stopps darunter melden nichts mehr. Nah genug: naechster
       # Stopp oder eine genaue Zahl bis schwelle. "Mehr als N" (DHL,
       # mindestens) zaehlt nie, N ist dort mindestens 10. Die Zahl gilt wie
-      # vom Dienst gemeldet: DHL 3 ist nach der Regel von ha-dhl (1 = naechster
+      # vom Dienst gemeldet: DHL oder GLS 3 ist nach deren Regel (1 = naechster
       # Stopp) ein Stopp weniger als Amazon 3 (0 = naechster Stopp).
       - variables:
           neu: >-
@@ -512,7 +651,7 @@ automation:
                   {{ [ns.s, repeat.item] | select | join(' · ') }}
             - action: notify.mobile_app_iphone
               data:
-                title: "Fahrer fast da · {{ {'amazon_orders': 'Amazon', 'dhl': 'DHL'}.get(x.dienst, x.dienst) }}"
+                title: "Fahrer fast da · {{ {'amazon_orders': 'Amazon', 'dhl': 'DHL', 'gls': 'GLS'}.get(x.dienst, x.dienst) }}"
                 message: >-
                   {{ name }}: {{ 'du bist der nächste Stopp.' if x.naechster else 'noch 1 Stopp bis zu dir.' if x.n == 1 else 'noch ' ~ x.n ~ ' Stopps bis zu dir.' }}{{ '\nInhalt: ' ~ inhalt if inhalt }}
                 data:
