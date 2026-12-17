@@ -1,0 +1,102 @@
+# ============================================================================
+# Pakete – Zusteller auf der Karte
+# ----------------------------------------------------------------------------
+# Art:           karte
+# Bereich:       sonstiges
+# Status:        aktiv
+# Karten:        auto-entities, card-mod
+# Templates:     keine
+# Einfuegen:     Karte hinzufuegen -> Manuell, oder per !include in
+#                pakete-view.yaml
+# Platzhalter:   keine
+# ============================================================================
+# Karte der Pakete-View (pakete-view.yaml): zeigt den Zusteller einer Sendung
+# in Zustellung mit seiner Route, solange die Integration eine Position
+# liefert. Ohne solchen Zusteller ist die Karte ganz weg (auto-entities mit
+# show_empty: false), auch Huelle und Titel.
+#
+#   Zusteller  device_tracker je Sendung der Integrationen Amazon
+#              (amazon_orders), DHL und GLS, nur mit deren Option fuer die
+#              Live-Verfolgung (Namen "Zusteller <Sendungsnummer>").
+#              Erkannt am Attribut barcode, nur mit Breite und Laenge; ohne
+#              Position ist der Tracker unavailable, nach der Zustellung
+#              entfernt ihn die Integration. Marker in Amber wie "In
+#              Zustellung" in den Listen, darin die Zahl der Stopps
+#              (Attribut stops_remaining); ohne Zahl das Icon des Trackers.
+#   Route      die Positionen der letzten 12 Stunden aus dem Recorder
+#              (hours_to_show), als Linie in derselben Farbe. Amazon fragt
+#              die Position jede Minute ab, DHL und GLS alle 2 Minuten.
+#   Zuhause    zone.home, damit Ausschnitt und Entfernung zum Haus stimmen
+#              (fit_zones); auto_fit folgt dem Zusteller, bis man die Karte
+#              selbst verschiebt (Knopf links stellt den Ausschnitt zurueck).
+#
+# Das Template horcht auf die ganze Domaene device_tracker
+# (states.device_tracker). Mit expand(integration_entities(...)) allein
+# wuerde Home Assistant nur die schon vorhandenen Tracker beobachten, und ein
+# neu angelegter Zusteller erschiene erst nach dem Neuladen der Seite.
+#
+# Huelle per card-mod (DESIGN.md, "Kartenhuelle"). Die Karte steckt in
+# auto-entities, nicht direkt in hui-card: card-mod 4 haengt die Stile dann
+# an ha-card. "." gilt im Schattenbaum der Kartenkarte (ha-card, #root),
+# "$" in dem von ha-card (Titel .card-header). Kartenflaeche (4:3, im
+# 1-px-Rahmen): Galaxy S25 304 x 230 px, iPhone 17 Pro 346 x 261 px.
+#
+# Voraussetzung: custom:auto-entities + card-mod (Marketplace), Integrationen
+#                Amazon Orders, DHL bzw. GLS mit eingeschalteter
+#                Live-Verfolgung des Zustellers, Recorder fuer die Route.
+type: custom:auto-entities
+show_empty: false
+filter:
+  template: |
+    {%- set ids = integration_entities('amazon_orders')
+                + integration_entities('dhl')
+                + integration_entities('gls') -%}
+    {%- set ns = namespace(z=[]) -%}
+    {%- for t in states.device_tracker
+        if t.entity_id in ids and t.state not in ['unavailable', 'unknown']
+        and t.attributes.get('barcode')
+        and t.attributes.get('latitude') is number
+        and t.attributes.get('longitude') is number -%}
+      {%- set n = t.attributes.get('stops_remaining') -%}
+      {%- set e = {'entity': t.entity_id, 'name': 'Zusteller', 'color': '#e6b566'} -%}
+      {%- if n is number and n is not boolean -%}
+        {%- set ns.z = ns.z + [dict(e, label_mode='attribute', attribute='stops_remaining')] -%}
+      {%- else -%}
+        {%- set ns.z = ns.z + [dict(e, label_mode='icon')] -%}
+      {%- endif -%}
+    {%- endfor -%}
+    {{ (ns.z + [{'entity': 'zone.home'}]) if ns.z else [] }}
+card:
+  type: map
+  title: Zusteller
+  theme_mode: dark
+  aspect_ratio: '4:3'
+  hours_to_show: 12
+  auto_fit: true
+  fit_zones: true
+  card_mod:
+    style:
+      .: |
+        ha-card {
+          background: linear-gradient(180deg, var(--nachtblau-huelle-oben, #1b2231) 0%, var(--nachtblau-huelle-unten, #171d29) 55%) !important;
+          border: 1px solid var(--nachtblau-huelle-rand, rgba(255, 255, 255, 0.05)) !important;
+          border-radius: 22px !important;
+          box-shadow: 0 18px 44px -22px var(--nachtblau-schatten, rgba(0, 0, 0, 0.7)) !important;
+          padding: 16px 18px !important;
+        }
+        #root {
+          --ha-card-border-radius: 15px;
+          border: 1px solid var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important;
+          border-radius: 16px !important;
+          overflow: hidden !important;
+        }
+      "$": |
+        .card-header {
+          padding: 2px 2px 10px !important;
+          font-size: 11px !important;
+          font-weight: 700 !important;
+          letter-spacing: 0.07em !important;
+          line-height: normal !important;
+          text-transform: uppercase !important;
+          color: var(--nachtblau-label, #b4c0cf) !important;
+        }
