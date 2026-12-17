@@ -4,7 +4,7 @@
 # Art:           karte
 # Bereich:       sonstiges
 # Status:        aktiv
-# Karten:        auto-entities, card-mod
+# Karten:        auto-entities, card-mod, map-card
 # Templates:     keine
 # Einfuegen:     Karte hinzufuegen -> Manuell, oder per !include in
 #                pakete-view.yaml
@@ -20,15 +20,32 @@
 #              Live-Verfolgung (Namen "Zusteller <Sendungsnummer>").
 #              Erkannt am Attribut barcode, nur mit Breite und Laenge; ohne
 #              Position ist der Tracker unavailable, nach der Zustellung
-#              entfernt ihn die Integration. Marker in Amber wie "In
-#              Zustellung" in den Listen, darin die Zahl der Stopps
-#              (Attribut stops_remaining); ohne Zahl das Icon des Trackers.
+#              entfernt ihn die Integration. Marker mit Kuerzel des Dienstes
+#              und Zahl der Stopps ("DHL 12", bei DHL mit "+", wenn die Zahl
+#              ein Mindestwert ist), Rahmen und Route in der Farbe des
+#              Dienstes:
+#                Amazon  AMZ  Koralle  #e7936e
+#                DHL     DHL  Amber    #e6b566
+#                GLS     GLS  Blau     #7fb3d5
+#              Amber und Koralle stehen auf der Pakete-View auch fuer "In
+#              Zustellung" und "abholbereit"; auf der Karte heissen sie nur
+#              "welcher Dienst".
 #   Route      die Positionen der letzten 12 Stunden aus dem Recorder
-#              (hours_to_show), als Linie in derselben Farbe. Amazon fragt
-#              die Position jede Minute ab, DHL und GLS alle 2 Minuten.
-#   Zuhause    zone.home, damit Ausschnitt und Entfernung zum Haus stimmen
-#              (fit_zones); auto_fit folgt dem Zusteller, bis man die Karte
-#              selbst verschiebt (Knopf links stellt den Ausschnitt zurueck).
+#              (history_start), nur als Linie, ohne Punkte
+#              (history_show_dots: false), 2 px breit. Amazon fragt die
+#              Position jede Minute ab, DHL und GLS alle 2 Minuten.
+#   Zuhause    zone.home als Haus-Icon in Hellgrau, damit der Ausschnitt
+#              Haus und Zusteller zeigt. focus_follow: refocus zieht den
+#              Ausschnitt bei jeder neuen Position nach; nach Verschieben
+#              oder Zoomen 60 s Pause (focus_follow_pause), der Knopf mit
+#              Pause/Play haelt das Nachziehen an.
+#
+# Warum map-card statt der eingebauten Kartenkarte: Die eingebaute zeichnet
+# jede gespeicherte Position als Punkt, auf Touch-Geraeten mit 8 px Radius und
+# 2 px Rand, fest im Code (Frontend 20261125.5, maplibre-map-engine.ts,
+# addPath); bei einer Position pro Minute war die Route eine Kette dicker
+# Punkte. map-card (nathan-gs, ab v2.0.0) kann die Punkte abschalten und
+# zeichnet die Linie als Leaflet-SVG, deren Breite per CSS einstellbar ist.
 #
 # Das Template horcht auf die ganze Domaene device_tracker
 # (states.device_tracker). Mit expand(integration_entities(...)) allein
@@ -37,43 +54,51 @@
 #
 # Huelle per card-mod (DESIGN.md, "Kartenhuelle"). Die Karte steckt in
 # auto-entities, nicht direkt in hui-card: card-mod 4 haengt die Stile dann
-# an ha-card. "." gilt im Schattenbaum der Kartenkarte (ha-card, #root),
-# "$" in dem von ha-card (Titel .card-header). Kartenflaeche (4:3, im
-# 1-px-Rahmen): Galaxy S25 304 x 230 px, iPhone 17 Pro 346 x 261 px.
+# an ha-card. "." gilt im Schattenbaum von map-card (ha-card, #mapContainer,
+# Leaflet-Ebenen), "$" in dem von ha-card (Titel .card-header). Die Marker
+# liegen in eigenen Schattenbaeumen; Schriftgroesse und Ecken kommen ueber
+# die Variablen im Eintrag css. Kartenflaeche (4:3 mit 1-px-Rahmen),
+# gemessen im Nachbau mit map-card v2.0.0: Galaxy S25 306 x 230 px, iPhone 17
+# Pro 348 x 261 px.
 #
-# Voraussetzung: custom:auto-entities + card-mod (Marketplace), Integrationen
-#                Amazon Orders, DHL bzw. GLS mit eingeschalteter
-#                Live-Verfolgung des Zustellers, Recorder fuer die Route.
+# Voraussetzung: custom:auto-entities + card-mod + custom:map-card ab v2.0.0
+#                (Marketplace), Integrationen Amazon Orders, DHL bzw. GLS mit
+#                eingeschalteter Live-Verfolgung des Zustellers, Recorder fuer
+#                die Route.
 type: custom:auto-entities
 show_empty: false
 filter:
   template: |
-    {%- set ids = integration_entities('amazon_orders')
-                + integration_entities('dhl')
-                + integration_entities('gls') -%}
+    {%- set dienste = [['amazon_orders', 'AMZ', '#e7936e'],
+                       ['dhl', 'DHL', '#e6b566'],
+                       ['gls', 'GLS', '#7fb3d5']] -%}
+    {%- set marker = '--ha-marker-font-size: 11px; --ha-marker-border-radius: 12px; font-weight: 700; line-height: 1.1; text-align: center;' -%}
     {%- set ns = namespace(z=[]) -%}
-    {%- for t in states.device_tracker
-        if t.entity_id in ids and t.state not in ['unavailable', 'unknown']
-        and t.attributes.get('barcode')
-        and t.attributes.get('latitude') is number
-        and t.attributes.get('longitude') is number -%}
-      {%- set n = t.attributes.get('stops_remaining') -%}
-      {%- set e = {'entity': t.entity_id, 'name': 'Zusteller', 'color': '#e6b566'} -%}
-      {%- if n is number and n is not boolean -%}
-        {%- set ns.z = ns.z + [dict(e, label_mode='attribute', attribute='stops_remaining')] -%}
-      {%- else -%}
-        {%- set ns.z = ns.z + [dict(e, label_mode='icon')] -%}
-      {%- endif -%}
+    {%- for dom, kurz, farbe in dienste -%}
+      {%- set ids = integration_entities(dom) -%}
+      {%- for t in states.device_tracker
+          if t.entity_id in ids and t.state not in ['unavailable', 'unknown']
+          and t.attributes.get('barcode')
+          and t.attributes.get('latitude') is number
+          and t.attributes.get('longitude') is number -%}
+        {%- set n = t.attributes.get('stops_remaining') -%}
+        {%- set stopps = (' ' ~ n ~ ('+' if t.attributes.get('stops_remaining_is_minimum') is true else ''))
+                         if n is number and n is not boolean else '' -%}
+        {%- set ns.z = ns.z + [{'entity': t.entity_id, 'label': kurz ~ stopps,
+              'color': farbe, 'history_line_color': farbe,
+              'history_start': '12 hours ago', 'history_show_dots': false,
+              'size': 44, 'css': marker, 'z_index_offset': 20}] -%}
+      {%- endfor -%}
     {%- endfor -%}
-    {{ (ns.z + [{'entity': 'zone.home'}]) if ns.z else [] }}
+    {{ (ns.z + [{'entity': 'zone.home', 'display': 'icon', 'icon': 'mdi:home',
+                 'color': '#b4c0cf', 'size': 30, 'css': marker}])
+       if ns.z else [] }}
 card:
-  type: map
+  type: custom:map-card
   title: Zusteller
   theme_mode: dark
-  aspect_ratio: '4:3'
-  hours_to_show: 12
-  auto_fit: true
-  fit_zones: true
+  focus_follow: refocus
+  focus_follow_pause: 60
   card_mod:
     style:
       .: |
@@ -84,11 +109,16 @@ card:
           box-shadow: 0 18px 44px -22px var(--nachtblau-schatten, rgba(0, 0, 0, 0.7)) !important;
           padding: 16px 18px !important;
         }
-        #root {
-          --ha-card-border-radius: 15px;
+        #mapContainer {
+          box-sizing: border-box;
+          flex: none !important;
+          aspect-ratio: 4 / 3;
+          min-height: 0 !important;
           border: 1px solid var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important;
           border-radius: 16px !important;
-          overflow: hidden !important;
+        }
+        .leaflet-overlay-pane path {
+          stroke-width: 2px;
         }
       "$": |
         .card-header {

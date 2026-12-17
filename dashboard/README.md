@@ -219,7 +219,7 @@ Alle Karten, Views, Templates, Konfig-Dateien und Entwürfe nach Bereich. Titel,
 | [`pakete-konfig.yaml`](sonstiges/pakete-konfig.yaml) | konfig | Pakete – Skript "Sendung hinzufuegen" und Meldungen | – | `notify.mobile_app_iphone` | aktiv |
 | [`pakete-templates.yaml`](sonstiges/pakete-templates.yaml) | templates | Pakete – button-card-Templates | button-card | – | aktiv |
 | [`pakete-view.yaml`](sonstiges/pakete-view.yaml) | view | Pakete – komplette Ansicht | button-card, decluttering-card | – | aktiv |
-| [`pakete-zusteller-karte.yaml`](sonstiges/pakete-zusteller-karte.yaml) | karte | Pakete – Zusteller auf der Karte | auto-entities, card-mod | – | aktiv |
+| [`pakete-zusteller-karte.yaml`](sonstiges/pakete-zusteller-karte.yaml) | karte | Pakete – Zusteller auf der Karte | auto-entities, card-mod, map-card | – | aktiv |
 | [`wow-arsenal-karte.yaml`](sonstiges/wow-arsenal-karte.yaml) | karte | WoW – Arsenal eines Charakters | button-card | `wow_charakter` | aktiv |
 | [`wow-berufe-karte.yaml`](sonstiges/wow-berufe-karte.yaml) | karte | WoW – Berufe | button-card | `wow_charakter` | aktiv |
 | [`wow-charaktere-karte.yaml`](sonstiges/wow-charaktere-karte.yaml) | karte | WoW – Charakterliste | button-card | – | aktiv |
