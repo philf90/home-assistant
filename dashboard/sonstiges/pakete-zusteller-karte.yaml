@@ -1,0 +1,148 @@
+# ============================================================================
+# Pakete – Zusteller auf der Karte
+# ----------------------------------------------------------------------------
+# Art:           karte
+# Bereich:       sonstiges
+# Status:        aktiv
+# Karten:        auto-entities, card-mod, map-card
+# Templates:     keine
+# Einfuegen:     Karte hinzufuegen -> Manuell, oder per !include in
+#                pakete-view.yaml
+# Platzhalter:   keine
+# ============================================================================
+# Karte der Pakete-View (pakete-view.yaml): zeigt die aktuelle Position des
+# Zustellers einer Sendung in Zustellung, ohne Route, solange die Integration
+# eine Position liefert. Ohne solchen Zusteller ist die Karte ganz weg
+# (auto-entities mit show_empty: false), auch Huelle und Titel.
+#
+#   Zusteller  device_tracker je Sendung der Integrationen Amazon
+#              (amazon_orders), DHL und GLS, nur mit deren Option fuer die
+#              Live-Verfolgung (Namen "Zusteller <Sendungsnummer>").
+#              Erkannt am Attribut barcode, nur mit Breite und Laenge; ohne
+#              Position ist der Tracker unavailable, nach der Zustellung
+#              entfernt ihn die Integration. Marker mit dem Kuerzel des
+#              Dienstes und Rahmen in seiner Farbe:
+#                Amazon  AMZ  Koralle  #e7936e
+#                DHL     DHL  Amber    #e6b566
+#                GLS     GLS  Blau     #7fb3d5
+#              Amber und Koralle stehen auf der Pakete-View auch fuer "In
+#              Zustellung" und "abholbereit"; auf der Karte heissen sie nur
+#              "welcher Dienst". Die Zahl der Stopps steht nicht im Marker,
+#              sondern in der Liste "Heute" darunter (siehe unten, warum).
+#   Position   nur die aktuelle, keine Route: ohne history_start (weder an
+#              der Karte noch am Eintrag) laedt map-card keinen Verlauf aus
+#              dem Recorder und zeichnet keine Linie. Amazon fragt die
+#              Position jede Minute ab, DHL und GLS alle 2 Minuten.
+#   Zuhause    zone.home als Haus-Icon in Hellgrau, damit der Ausschnitt
+#              Haus und Zusteller zeigt. focus_follow: refocus zieht den
+#              Ausschnitt bei jeder neuen Position nach; nach Verschieben
+#              oder Zoomen 60 s Pause (focus_follow_pause), der Knopf mit
+#              Pause/Play haelt das Nachziehen an.
+#
+# Warum map-card statt der eingebauten Kartenkarte: map-card (nathan-gs, ab
+# v2.0.0) kam fuer eine Route ohne Punkte; die eingebaute zeichnet jede
+# gespeicherte Position als Punkt, auf Touch-Geraeten mit 8 px Radius, fest
+# im Code (Frontend 20261125.5, maplibre-map-engine.ts, addPath). Die Route
+# ist inzwischen weg. map-card bleibt, weil diese Fassung in der Instanz
+# geprueft ist (Kuerzel und Rahmenfarbe je Dienst, Huelle, Nachziehen mit
+# Pause).
+#
+# Warum map-card in einer grid-Karte steckt: auto-entities baut seine Karte
+# sofort beim Laden, mit leerer Liste, solange das Template noch kein
+# Ergebnis hat. Ist map-card (1,8 MB) dann noch nicht geladen, legt Home
+# Assistant eine vorlaeufige Fehlerkarte an, die sich bei fertigem map-card
+# per "ll-rebuild" ersetzen laesst. auto-entities haengt sie bei leerer Liste
+# aber nicht ein; wird map-card in dieser Zeit fertig, geht das Ereignis ins
+# Leere, und die Fehlerkarte bekommt danach die map-card-Konfiguration:
+# dauerhaft "Konfigurationsfehler" ohne Meldung (nachgestellt mit Frontend
+# 20261125.5, auto-entities v1.16.1, map-card v2.0.0). In grid steckt jede
+# Karte in hui-card, das "ll-rebuild" am Element selbst abfaengt.
+# auto-entities fuellt daher grid.cards (card_param: cards) mit genau einer
+# map-card; deren feste Einstellungen stehen unter zusteller_karte und kommen
+# als Variable config ins Template.
+#
+# grid baut seine Karten bei jedem geaenderten Template-Ergebnis neu. Das
+# Ergebnis haengt deshalb nur davon ab, welche Zusteller unterwegs sind,
+# nicht von ihrer Position oder den Stopps; die Position liest map-card
+# selbst aus dem Tracker. Mit Stopps im Marker wuerde die Karte bei jedem
+# Stopp neu aufgebaut (Ausschnitt und Pause weg).
+#
+# Das Template horcht auf die ganze Domaene device_tracker
+# (states.device_tracker). Mit expand(integration_entities(...)) allein
+# wuerde Home Assistant nur die schon vorhandenen Tracker beobachten, und ein
+# neu angelegter Zusteller erschiene erst nach dem Neuladen der Seite.
+#
+# Huelle per card-mod (DESIGN.md, "Kartenhuelle"). Weil map-card in hui-card
+# steckt, haengt card-mod 4 die Stile an map-card selbst: "." gilt in dessen
+# Schattenbaum (ha-card, #mapContainer), "ha-card $" in dem
+# von ha-card (Titel .card-header). Die Marker liegen in eigenen
+# Schattenbaeumen; Schriftgroesse und Ecken kommen ueber die Variablen im
+# Eintrag css. Kartenflaeche (4:3 mit 1-px-Rahmen), gemessen im Nachbau mit
+# map-card v2.0.0: Galaxy S25 306 x 230 px, iPhone 17 Pro 348 x 261 px.
+#
+# Voraussetzung: custom:auto-entities + card-mod + custom:map-card ab v2.0.0
+#                (Marketplace), Integrationen Amazon Orders, DHL bzw. GLS mit
+#                eingeschalteter Live-Verfolgung des Zustellers.
+type: custom:auto-entities
+show_empty: false
+card_param: cards
+card:
+  type: grid
+  columns: 1
+  square: false
+zusteller_karte:
+  type: custom:map-card
+  title: Zusteller
+  theme_mode: dark
+  focus_follow: refocus
+  focus_follow_pause: 60
+  card_mod:
+    style:
+      .: |
+        ha-card {
+          background: linear-gradient(180deg, var(--nachtblau-huelle-oben, #1b2231) 0%, var(--nachtblau-huelle-unten, #171d29) 55%) !important;
+          border: 1px solid var(--nachtblau-huelle-rand, rgba(255, 255, 255, 0.05)) !important;
+          border-radius: 22px !important;
+          box-shadow: 0 18px 44px -22px var(--nachtblau-schatten, rgba(0, 0, 0, 0.7)) !important;
+          padding: 16px 18px !important;
+        }
+        #mapContainer {
+          box-sizing: border-box;
+          flex: none !important;
+          aspect-ratio: 4 / 3;
+          min-height: 0 !important;
+          border: 1px solid var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important;
+          border-radius: 16px !important;
+        }
+      "ha-card $": |
+        .card-header {
+          padding: 2px 2px 10px !important;
+          font-size: 11px !important;
+          font-weight: 700 !important;
+          letter-spacing: 0.07em !important;
+          line-height: normal !important;
+          text-transform: uppercase !important;
+          color: var(--nachtblau-label, #b4c0cf) !important;
+        }
+filter:
+  template: |
+    {%- set dienste = [['amazon_orders', 'AMZ', '#e7936e'],
+                       ['dhl', 'DHL', '#e6b566'],
+                       ['gls', 'GLS', '#7fb3d5']] -%}
+    {%- set marker = '--ha-marker-font-size: 11px; --ha-marker-border-radius: 12px; font-weight: 700;' -%}
+    {%- set ns = namespace(z=[]) -%}
+    {%- for dom, kurz, farbe in dienste -%}
+      {%- set ids = integration_entities(dom) -%}
+      {%- for t in states.device_tracker
+          if t.entity_id in ids and t.state not in ['unavailable', 'unknown']
+          and t.attributes.get('barcode')
+          and t.attributes.get('latitude') is number
+          and t.attributes.get('longitude') is number -%}
+        {%- set ns.z = ns.z + [{'entity': t.entity_id, 'label': kurz,
+              'color': farbe, 'size': 36, 'css': marker,
+              'z_index_offset': 20}] -%}
+      {%- endfor -%}
+    {%- endfor -%}
+    {%- set zuhause = {'entity': 'zone.home', 'display': 'icon', 'icon': 'mdi:home',
+                       'color': '#b4c0cf', 'size': 30, 'css': marker} -%}
+    {{ [dict(config.zusteller_karte, entities=ns.z + [zuhause])] if ns.z else [] }}
