@@ -10,10 +10,10 @@
 #                pakete-view.yaml
 # Platzhalter:   keine
 # ============================================================================
-# Karte der Pakete-View (pakete-view.yaml): zeigt den Zusteller einer Sendung
-# in Zustellung mit seiner Route, solange die Integration eine Position
-# liefert. Ohne solchen Zusteller ist die Karte ganz weg (auto-entities mit
-# show_empty: false), auch Huelle und Titel.
+# Karte der Pakete-View (pakete-view.yaml): zeigt die aktuelle Position des
+# Zustellers einer Sendung in Zustellung, ohne Route, solange die Integration
+# eine Position liefert. Ohne solchen Zusteller ist die Karte ganz weg
+# (auto-entities mit show_empty: false), auch Huelle und Titel.
 #
 #   Zusteller  device_tracker je Sendung der Integrationen Amazon
 #              (amazon_orders), DHL und GLS, nur mit deren Option fuer die
@@ -21,7 +21,7 @@
 #              Erkannt am Attribut barcode, nur mit Breite und Laenge; ohne
 #              Position ist der Tracker unavailable, nach der Zustellung
 #              entfernt ihn die Integration. Marker mit dem Kuerzel des
-#              Dienstes, Rahmen und Route in seiner Farbe:
+#              Dienstes und Rahmen in seiner Farbe:
 #                Amazon  AMZ  Koralle  #e7936e
 #                DHL     DHL  Amber    #e6b566
 #                GLS     GLS  Blau     #7fb3d5
@@ -29,9 +29,9 @@
 #              Zustellung" und "abholbereit"; auf der Karte heissen sie nur
 #              "welcher Dienst". Die Zahl der Stopps steht nicht im Marker,
 #              sondern in der Liste "Heute" darunter (siehe unten, warum).
-#   Route      die Positionen der letzten 12 Stunden aus dem Recorder
-#              (history_start), nur als Linie, ohne Punkte
-#              (history_show_dots: false), 2 px breit. Amazon fragt die
+#   Position   nur die aktuelle, keine Route: ohne history_start (weder an
+#              der Karte noch am Eintrag) laedt map-card keinen Verlauf aus
+#              dem Recorder und zeichnet keine Linie. Amazon fragt die
 #              Position jede Minute ab, DHL und GLS alle 2 Minuten.
 #   Zuhause    zone.home als Haus-Icon in Hellgrau, damit der Ausschnitt
 #              Haus und Zusteller zeigt. focus_follow: refocus zieht den
@@ -39,12 +39,13 @@
 #              oder Zoomen 60 s Pause (focus_follow_pause), der Knopf mit
 #              Pause/Play haelt das Nachziehen an.
 #
-# Warum map-card statt der eingebauten Kartenkarte: Die eingebaute zeichnet
-# jede gespeicherte Position als Punkt, auf Touch-Geraeten mit 8 px Radius und
-# 2 px Rand, fest im Code (Frontend 20261125.5, maplibre-map-engine.ts,
-# addPath); bei einer Position pro Minute war die Route eine Kette dicker
-# Punkte. map-card (nathan-gs, ab v2.0.0) kann die Punkte abschalten und
-# zeichnet die Linie als Leaflet-SVG, deren Breite per CSS einstellbar ist.
+# Warum map-card statt der eingebauten Kartenkarte: map-card (nathan-gs, ab
+# v2.0.0) kam fuer eine Route ohne Punkte; die eingebaute zeichnet jede
+# gespeicherte Position als Punkt, auf Touch-Geraeten mit 8 px Radius, fest
+# im Code (Frontend 20261125.5, maplibre-map-engine.ts, addPath). Die Route
+# ist inzwischen weg. map-card bleibt, weil diese Fassung in der Instanz
+# geprueft ist (Kuerzel und Rahmenfarbe je Dienst, Huelle, Nachziehen mit
+# Pause).
 #
 # Warum map-card in einer grid-Karte steckt: auto-entities baut seine Karte
 # sofort beim Laden, mit leerer Liste, solange das Template noch kein
@@ -64,7 +65,7 @@
 # Ergebnis haengt deshalb nur davon ab, welche Zusteller unterwegs sind,
 # nicht von ihrer Position oder den Stopps; die Position liest map-card
 # selbst aus dem Tracker. Mit Stopps im Marker wuerde die Karte bei jedem
-# Stopp neu aufgebaut (Ausschnitt und Pause weg, Route neu geladen).
+# Stopp neu aufgebaut (Ausschnitt und Pause weg).
 #
 # Das Template horcht auf die ganze Domaene device_tracker
 # (states.device_tracker). Mit expand(integration_entities(...)) allein
@@ -73,7 +74,7 @@
 #
 # Huelle per card-mod (DESIGN.md, "Kartenhuelle"). Weil map-card in hui-card
 # steckt, haengt card-mod 4 die Stile an map-card selbst: "." gilt in dessen
-# Schattenbaum (ha-card, #mapContainer, Leaflet-Ebenen), "ha-card $" in dem
+# Schattenbaum (ha-card, #mapContainer), "ha-card $" in dem
 # von ha-card (Titel .card-header). Die Marker liegen in eigenen
 # Schattenbaeumen; Schriftgroesse und Ecken kommen ueber die Variablen im
 # Eintrag css. Kartenflaeche (4:3 mit 1-px-Rahmen), gemessen im Nachbau mit
@@ -81,8 +82,7 @@
 #
 # Voraussetzung: custom:auto-entities + card-mod + custom:map-card ab v2.0.0
 #                (Marketplace), Integrationen Amazon Orders, DHL bzw. GLS mit
-#                eingeschalteter Live-Verfolgung des Zustellers, Recorder fuer
-#                die Route.
+#                eingeschalteter Live-Verfolgung des Zustellers.
 type: custom:auto-entities
 show_empty: false
 card_param: cards
@@ -114,9 +114,6 @@ zusteller_karte:
           border: 1px solid var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06)) !important;
           border-radius: 16px !important;
         }
-        .leaflet-overlay-pane path {
-          stroke-width: 2px;
-        }
       "ha-card $": |
         .card-header {
           padding: 2px 2px 10px !important;
@@ -142,9 +139,8 @@ filter:
           and t.attributes.get('latitude') is number
           and t.attributes.get('longitude') is number -%}
         {%- set ns.z = ns.z + [{'entity': t.entity_id, 'label': kurz,
-              'color': farbe, 'history_line_color': farbe,
-              'history_start': '12 hours ago', 'history_show_dots': false,
-              'size': 36, 'css': marker, 'z_index_offset': 20}] -%}
+              'color': farbe, 'size': 36, 'css': marker,
+              'z_index_offset': 20}] -%}
       {%- endfor -%}
     {%- endfor -%}
     {%- set zuhause = {'entity': 'zone.home', 'display': 'icon', 'icon': 'mdi:home',
