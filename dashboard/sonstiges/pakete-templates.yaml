@@ -26,6 +26,7 @@
 #                       Tuer"
 #   pakete_liste        eine Liste (variables.gruppe: heute, abholbereit,
 #                       unterwegs, zugestellt, versendet) als eigene Karte
+#   pakete_briefe       Karte "Briefe": Briefankuendigung der Deutschen Post
 #   pakete_meldungen    Schalter je Push-Meldung (Karte "Meldungen")
 #   pakete_popup        Formular "Sendung hinzufuegen" (browser_mod-Popup)
 #
@@ -77,6 +78,13 @@
 # mit "vermutlich zugestellt gestern" (pk.briefVermutlich), ebenso, sobald
 # DHL ihn selbst auf zugestellt setzt.
 #
+# Briefankuendigung: DHL (ab 2.2.0) nennt Briefe, die die Deutsche Post
+# angekuendigt hat: je Brief ein Foto des Umschlags und ein Datum, ohne
+# Nummer, Absender und Status. Sie sind keine Sendungen und zaehlen nirgends
+# mit. sensor.pakete_briefankundigung (pakete-konfig.yaml) sammelt sie; die
+# Karte "Briefe" zeigt die Fotos der Briefe unterwegs, darunter die Zahl der
+# letzten vergangenen Tage (dafuer liefert DHL kein Foto mehr).
+#
 # Amazon-Zustellfoto: Liefert Amazons eigene Flotte, legt ha-amazon (ab 0.8.0)
 # das Foto als Bild-Entitaet an; sensor.pakete_amazon_fotos (pakete-konfig.yaml)
 # ordnet sie der Sendungsnummer zu. In "Zuletzt zugestellt" steht dann
@@ -118,7 +126,7 @@
 # Meldungen: je Push-Meldung ein Schalter input_boolean.pakete_meldung_*
 # (pakete-konfig.yaml), Liste in CFG.meldungen. Karte und Schalter wie die
 # Karte "Meldungen" in sicherheit-templates.yaml (sh.schalter, sh.pille):
-# Kopf mit Glocke und "N von 5 an", je Meldung eine Zeile mit Schalter. Die
+# Kopf mit Glocke und "N von 6 an", je Meldung eine Zeile mit Schalter. Die
 # Automationen fragen die Schalter selbst ab; die Karte schaltet nur.
 #
 # Farben (DESIGN.md): Unterwegs Blau getoent, In Zustellung Amber gefuellt
@@ -172,7 +180,8 @@
 #                aus der Familie ha-parcel-integrations (DHL, DPD, Hermes, GLS,
 #                UPS, Amazon) und Parcel Aggregator (Marketplace), Skript aus
 #                pakete-konfig.yaml (mit sensor.pakete_stopps,
-#                sensor.pakete_briefe und sensor.pakete_amazon_fotos), Helfer
+#                sensor.pakete_briefe, sensor.pakete_briefankundigung und
+#                sensor.pakete_amazon_fotos), Helfer
 #                input_boolean.paket_vor_der_tur,
 #                input_boolean.pakete_meldung_* (pakete-konfig.yaml) und
 #                input_datetime.paket_erkannt_um (Paket-Erkennung der Kamera,
@@ -184,7 +193,7 @@ button_card_templates:
       pk: |
         [[[
           // VERSION bei jeder Aenderung an diesem Block erhoehen (siehe Kopf).
-          const VERSION = 17, vorher = window.__nachtblauPakete;
+          const VERSION = 18, vorher = window.__nachtblauPakete;
           if (vorher && vorher.version === VERSION) { vorher.hass = hass; return vorher; }
 
           // ---------- KONFIGURATION ----------
@@ -200,6 +209,7 @@ button_card_templates:
             tuerZeit: 'input_datetime.paket_erkannt_um',
             stopps: 'sensor.pakete_stopps',
             briefe: 'sensor.pakete_briefe',
+            briefpost: 'sensor.pakete_briefankundigung',
             fotos: 'sensor.pakete_amazon_fotos',
             // Schalter der Push-Meldungen (pakete-konfig.yaml): Helfer, Titel, Text.
             // Texte einzeilig bei 360 px: Platz 246 px, laengster 237 px (Roboto 12 px,
@@ -211,6 +221,7 @@ button_card_templates:
               ['input_boolean.pakete_meldung_problem', 'Probleme', 'Problem mit der Sendung oder Rücksendung'],
               ['input_boolean.pakete_meldung_stopps', 'Fahrer fast da', 'Amazon, DHL, GLS, noch höchstens 3 Stopps'],
               ['input_boolean.pakete_meldung_zustellfoto', 'Amazon-Zustellfoto', 'nach der Zustellung, mit Foto vom Ablageort'],
+              ['input_boolean.pakete_meldung_brief', 'Brief angekündigt', 'Deutsche Post, mit Foto vom Umschlag'],
             ],
             skript: 'paket_hinzufuegen',
             pfad: '/dashboard-home/pakete',
@@ -760,6 +771,31 @@ button_card_templates:
             return pk.block(pk.titel(t, pk.listePakete(gruppe).length) + pk.liste(gruppe, leer));
           };
 
+          // ---------- Briefankuendigung ----------
+          // sensor.pakete_briefankundigung (pakete-konfig.yaml): Zahl und Fotos
+          // der Briefe unterwegs. object-fit contain statt cover: Absender und
+          // Anschrift stehen am Rand des Umschlags und duerfen nicht wegfallen.
+          pk.briefFoto = (b, i, n) => {
+            const bild = typeof b.bild === 'string' && b.bild.startsWith('image.') ? pk.s(b.bild) : null;
+            const id = bild && bild.state !== 'unavailable' ? b.bild : null, tag = tagZeit(b.datum);
+            const text = [n > 1 ? `Brief ${i + 1} von ${n}` : '', tag === null ? '' : pk.tag(tag) + ' angekündigt'].filter(Boolean).join(' · ').replace(/^h/, 'H').replace(/^g/, 'G');
+            return `<div style="background:${UK};border:1px solid ${UKR};border-radius:13px;padding:8px;display:flex;flex-direction:column;gap:6px;">
+                ${id ? `<img src="${pk.esc(pk.fotoUrl(id))}" alt="Umschlag, Foto der Deutschen Post" onerror="window.__nachtblauPakete.fotoFehler(this)" ${pk.tippAttr(`window.__nachtblauPakete.fotoGross(this,${pk.esc(JSON.stringify(id))})`)} style="display:block;width:100%;height:150px;object-fit:contain;border-radius:9px;background:${NK};cursor:pointer;">
+                <div style="display:none;font-size:12px;color:${SEK};padding:0 2px;">Foto konnte nicht geladen werden.</div>` : `<div style="font-size:12px;color:${SEK};padding:0 2px;">Zu diesem Brief gibt es kein Foto.</div>`}
+                ${text ? `<div style="font-size:12px;color:${LABEL};padding:0 2px;">${pk.esc(text)}</div>` : ''}</div>`;
+          };
+          pk.briefeKarte = () => {
+            const s = pk.s(CFG.briefpost);
+            if (!s) return pk.block(pk.titel('Briefe') + pk.hinweisText(`${pk.esc(CFG.briefpost)} fehlt (Sensor aus pakete-konfig.yaml anlegen)`));
+            const l = Array.isArray(s.attributes.briefe) ? s.attributes.briefe.filter(b => b && b.id) : [];
+            const v = s.attributes.vorige && typeof s.attributes.vorige === 'object' ? s.attributes.vorige : {};
+            const letzter = Object.keys(v).filter(d => tagZeit(d) !== null).sort().pop();
+            const zuletzt = letzter ? pk.hinweisText(`Zuletzt: ${pk.esc(pk.tag(tagZeit(letzter)))} · ${v[letzter] === 1 ? '1 Brief' : `${pk.esc(v[letzter])} Briefe`}`) : '';
+            return pk.block(pk.titel('Briefe', l.length)
+              + (l.length ? `<div style="display:flex;flex-direction:column;gap:6px;">${l.map((b, i) => pk.briefFoto(b, i, l.length)).join('')}</div>` : pk.hinweisText('Gerade ist kein Brief angekündigt.'))
+              + zuletzt);
+          };
+
           // ---------- Meldungen (Schalter) ----------
           // Wie sicherheit-templates.yaml: sh.pille, sh.schalter, Kopf der Abschnitte
           // Eigener Name: pk.pille ist die Status-Pille der Paketzeilen (oben)
@@ -952,6 +988,12 @@ button_card_templates:
     custom_fields:
       inhalt: |
         [[[ return variables.pk.listenKarte(variables.gruppe); ]]]
+
+  pakete_briefe:
+    template: pakete_huelle
+    custom_fields:
+      inhalt: |
+        [[[ return variables.pk.briefeKarte(); ]]]
 
   pakete_meldungen:
     template: pakete_huelle
