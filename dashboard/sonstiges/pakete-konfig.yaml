@@ -14,7 +14,8 @@
 #
 # Inhalt:
 #   input_boolean.pakete_meldung_zustellung, _abholbereit, _problem,
-#     _stopps, _zustellfoto     Schalter je Push-Meldung (Karte "Meldungen"
+#     _stopps, _zustellfoto,
+#     _brief                    Schalter je Push-Meldung (Karte "Meldungen"
 #                                in pakete-view.yaml); die Automationen
 #                                melden nur bei "an". Neu angelegt stehen sie
 #                                auf "aus": nach dem Anlegen einmal
@@ -43,6 +44,15 @@
 #                                in die Zustellung ging (sonst null). Liest
 #                                pakete-templates.yaml fuer "DHL-Brief" und
 #                                "vermutlich zugestellt"
+#   sensor.pakete_briefankundigung  Briefe aus der Briefankuendigung der
+#                                Deutschen Post (DHL ab 2.2.0); nicht zu
+#                                verwechseln mit sensor.pakete_briefe (Briefe
+#                                mit Sendungsnummer). Zustand: Zahl der Briefe
+#                                unterwegs, Attribute briefe: [{id, datum,
+#                                bild}] und vorige: {Datum: Zahl}. Liest
+#                                pakete-templates.yaml fuer die Karte "Briefe"
+#                                (Entity-ID mit "u": Home Assistant bildet sie
+#                                aus dem Namen und macht aus "ü" ein "u")
 #   sensor.pakete_amazon_fotos   Zustellfoto je zugestellter Amazon-Sendung
 #                                (nur Amazons eigene Flotte); Zustand: Zahl
 #                                der Fotos, Attribut fotos: {Nummer:
@@ -73,6 +83,10 @@
 #                                eigenen Flotte, das Foto als Bild der
 #                                Meldung; ueber das Ereignis
 #                                amazon_orders_parcel_delivered
+#   automation "Pakete: Brief angekuendigt"
+#                                meldet jeden neu angekuendigten Brief mit dem
+#                                Foto des Umschlags; ueber das Ereignis
+#                                dhl_letter_announced (DHL ab 2.2.0)
 #
 # Abgeloest am 05.12.2026 (DHL 2.1.0): sensor.pakete_amazon_stopps durch
 # sensor.pakete_stopps und die Automation "Pakete: Amazon-Fahrer fast da" (id
@@ -106,7 +120,9 @@
 #            verfolgen" (ab 2.1.0, nur Deutschland). Dann kommen die Stopps
 #            alle 2 statt alle 15 Minuten; die Stopps selbst gibt es auch ohne.
 #            Briefe mit Sendungsverfolgung zeigt DHL ab 2.1.1 wie Pakete
-#            (siehe sensor.pakete_briefe).
+#            (siehe sensor.pakete_briefe). Die Briefankuendigung (ab 2.2.0)
+#            erscheint nur, wenn sie im DHL-Kundenkonto eingeschaltet ist
+#            (App Post & DHL: Verfolgen -> Briefankuendigung).
 #   DPD      Land Deutschland, E-Mail und Passwort von myDPD
 #   Hermes   "Hermes account" UND "Tracking codes" (Nummern-Hub fuer das
 #            Formular)
@@ -125,6 +141,9 @@
 # history" einschalten, sonst zeigt die View keinen Verlauf (und bei DHL
 # fehlt die Adresse fuer den Kartenknopf).
 #
+# Neu am 27.12.2026 (DHL 2.2.0): sensor.pakete_briefankundigung, der Schalter
+# input_boolean.pakete_meldung_brief und die Automation "Pakete: Brief
+# angekuendigt"; zu loeschen ist nichts.
 # Neu am 16.12.2026: sensor.pakete_briefe. Wer die Fassung vom 05.12.2026
 # eingebunden hat, uebernimmt die Datei ganz; zu loeschen ist nichts.
 #
@@ -147,8 +166,8 @@
 # Den Sensor "Pakete in Zustellung" kann man stattdessen auch in der UI
 # anlegen (Einstellungen -> Geraete & Dienste -> Helfer -> Template ->
 # Template-Sensor, Zustand wie unten); dann ihn hier weglassen. "Pakete
-# Stopps", "Pakete Briefe" und "Pakete Amazon Fotos" brauchen YAML, weil der
-# UI-Helfer keine Attribute kennt.
+# Stopps", "Pakete Briefe", "Pakete Briefankuendigung" und "Pakete Amazon
+# Fotos" brauchen YAML, weil der UI-Helfer keine Attribute kennt.
 #
 # Ohne Paket: Skript und Automation einzeln einfuegen (Neues Skript bzw. Neue
 # Automation -> Drei-Punkte-Menue -> In YAML bearbeiten). Einzufuegen ist beim
@@ -177,6 +196,9 @@ input_boolean:
   pakete_meldung_zustellfoto:
     name: "Pakete: Meldung Zustellfoto"
     icon: mdi:camera-outline
+  pakete_meldung_brief:
+    name: "Pakete: Meldung Brief"
+    icon: mdi:email-outline
 
 template:
   - sensor:
@@ -338,6 +360,45 @@ template:
                   {%- endif %}
                   {%- set ns.m = dict(ns.m, **{(p.barcode | string | regex_replace('\s', '') | upper): {'tag': tag, 'produkt': d.get('produktName') if d.get('produktName') is string else none}}) %}
                 {%- endif %}
+              {%- endfor %}
+            {%- endfor %}
+            {{ ns.m }}
+
+      # Briefankuendigung der Deutschen Post (DHL ab 2.2.0, README ha-dhl
+      # "Letter announcements"): je Brief nur ein Foto des Umschlags und ein
+      # Datum, keine Sendungsnummer, kein Absender, kein Status. Der Parcel
+      # Aggregator kennt sie nicht, und mit sensor.pakete_briefe hat sie nichts
+      # zu tun. Quelle: Sensor der DHL-Integration mit dem Attribut letters
+      # (unterwegs) und previous_letters (vergangene Tage, ohne Foto).
+      # bild: Bild-Entitaet mit derselben id, sonst null. Gelesen ueber
+      # states.image statt integration_entities: Die Bild-Entitaet entsteht erst
+      # nach dem Sensor, und nur so rechnet das Template dann neu.
+      # datum: solange der Brief unterwegs ist, der Tag, an dem Home Assistant
+      # ihn zuerst gesehen hat (nach einem Neustart womoeglich ein spaeterer).
+      - name: Pakete Briefankündigung
+        unique_id: pakete_briefankuendigung
+        icon: mdi:email-outline
+        state: >-
+          {%- set ns = namespace(n=0) %}
+          {%- for s in expand(integration_entities('dhl') | select('match', 'sensor\.') | list) if s.attributes.get('letters') is list %}
+            {%- set ns.n = ns.n + (s.attributes.letters | count) %}
+          {%- endfor %}
+          {{ ns.n }}
+        attributes:
+          briefe: >-
+            {%- set ns = namespace(l=[]) %}
+            {%- for s in expand(integration_entities('dhl') | select('match', 'sensor\.') | list) if s.attributes.get('letters') is list %}
+              {%- for b in s.attributes.letters if b.get('id') %}
+                {%- set bild = states.image | selectattr('attributes.id', 'defined') | selectattr('attributes.id', 'eq', b.id) | map(attribute='entity_id') | first | default(none) %}
+                {%- set ns.l = ns.l + [{'id': b.id, 'datum': b.get('date'), 'bild': bild}] %}
+              {%- endfor %}
+            {%- endfor %}
+            {{ ns.l }}
+          vorige: >-
+            {%- set ns = namespace(m={}) %}
+            {%- for s in expand(integration_entities('dhl') | select('match', 'sensor\.') | list) if s.attributes.get('previous_letters') is list %}
+              {%- for b in s.attributes.previous_letters if b.get('date') %}
+                {%- set ns.m = dict(ns.m, **{b.date: ns.m.get(b.date, 0) + 1}) %}
               {%- endfor %}
             {%- endfor %}
             {{ ns.m }}
@@ -706,3 +767,39 @@ automation:
             clickAction: "{{ ziel }}"
             group: pakete
             tag: "{{ 'pakete-zugestellt-' ~ trigger.event.data.get('barcode') }}"
+
+  - id: pakete_brief_angekuendigt
+    alias: "Pakete: Brief angekündigt"
+    description: >-
+      Pakete-View: meldet aufs Handy jeden Brief, den die Deutsche Post neu
+      ankuendigt (Briefankuendigung, DHL ab 2.2.0), mit dem Foto des
+      Umschlags. Fehlt das Foto, kommt die Meldung ohne Bild.
+    mode: queued
+    max: 10
+    # Feuert je neuem Brief, aber nicht bei der ersten Abfrage nach einem
+    # Neustart: ein Brief, der waehrenddessen dazukam, meldet sich nicht
+    triggers:
+      - trigger: event
+        event_type: dhl_letter_announced
+    conditions:
+      - condition: state
+        entity_id: input_boolean.pakete_meldung_brief
+        state: "on"
+    actions:
+      # Das Ereignis feuert, bevor die Integration die Bild-Entitaet anlegt
+      # (Quelltext ha-dhl 2.2.0, _fire_letter_events), deshalb warten. Ueber
+      # states.image, damit auch eine neue Entitaet den Test ausloest. Die
+      # Entity-ID enthaelt Datum und Zaehler, nicht die id des Briefs.
+      - wait_template: >-
+          {{ states.image | selectattr('attributes.id', 'defined') | selectattr('attributes.id', 'eq', trigger.event.data.id) | list | count > 0 }}
+        timeout: "00:01:00"
+        continue_on_timeout: true
+      - variables:
+          bild: >-
+            {{ states.image | selectattr('attributes.id', 'defined') | selectattr('attributes.id', 'eq', trigger.event.data.id) | map(attribute='entity_id') | first | default('') }}
+      - action: notify.mobile_app_iphone
+        data:
+          title: "Brief angekündigt · Deutsche Post"
+          message: "Ein Brief ist zu dir unterwegs."
+          data: >-
+            {{ dict({'url': '/dashboard-home/pakete', 'clickAction': '/dashboard-home/pakete', 'group': 'pakete', 'tag': 'pakete-brief-' ~ trigger.event.data.id}, **({'image': '/api/image_proxy/' ~ bild} if bild else {})) }}
