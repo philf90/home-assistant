@@ -28,12 +28,18 @@
 #            Rauch- oder CO-Melder, Schloss blockiert
 #   Hinweis  Haustuer nicht verriegelt, wenn niemand zuhause ist oder nachts
 #            (22-6 Uhr); offene Tueren und Fenster und Wachmodus aus, wenn
-#            niemand zuhause ist; Keypad gesperrt; Zugang verweigert in der
-#            letzten Stunde; Batterie schwach; Kamera offline; letztes Backup
-#            aelter als 2 Tage
+#            niemand zuhause ist; Manipulation an einem Aussenkontakt; Keypad
+#            gesperrt; Zugang verweigert in der letzten Stunde; Batterie
+#            schwach; Kamera offline; letztes Backup aelter als 2 Tage
 #   In Ordnung  sonst
 # Offene Fenster bei Anwesenheit sind kein Hinweis; sie stehen nur in der
 # Liste "Vor dem Gehen".
+#
+# Aussenkontakte (art: 'aussen', Garagentuer und Hoftor, UniFi USL-Entry):
+# eigene Kachel und eigene Zeile "Außen zu"; ohne Verbindung gilt die Zeile
+# nicht als erfuellt. manipulation nennt den Manipulationssensor. Sie werden
+# nur angezeigt: In den Kontaktlisten der Automationen (wachmodus-konfig.yaml)
+# stehen sie nicht, es gibt fuer sie also keine Push-Meldung.
 #
 # Wachmodus: input_boolean.wachmodus. Er schaltet sich ueber die Automation
 # "Sicherheit: Wachmodus nach Anwesenheit" selbst und steuert nur die
@@ -70,7 +76,7 @@ button_card_templates:
       sh: |
         [[[
           // VERSION bei jeder Aenderung an diesem Block erhoehen (siehe Kopf).
-          const VERSION = 5, vorher = window.__nachtblauSicherheit;
+          const VERSION = 6, vorher = window.__nachtblauSicherheit;
           if (vorher && vorher.version === VERSION) { vorher.hass = hass; return vorher; }
 
           // ---------- KONFIGURATION ----------
@@ -105,6 +111,8 @@ button_card_templates:
               { name: 'Schlafzimmer Hof', entity: 'binary_sensor.fenster_schlafzimmer_hof', art: 'fenster' },
               { name: 'Kinderzimmer 1', entity: 'binary_sensor.fenster_kinderzimmer', art: 'fenster' },
               { name: 'Kinderzimmer 2', entity: 'binary_sensor.fenster_buro', art: 'fenster' },
+              { name: 'Garagentür', entity: 'binary_sensor.garagentur', art: 'aussen', manipulation: 'binary_sensor.garagentur_manipulation' },
+              { name: 'Hoftor', entity: 'binary_sensor.hoftor', art: 'aussen', manipulation: 'binary_sensor.hoftor_manipulation' },
             ],
             rauchmelder: [
               { name: 'Wohnzimmer', alarm: 'binary_sensor.rauchmelder_wohnzimmer_rauchalarm', status: 'sensor.rauchmelder_wohnzimmer_rauchmelder_alarmstatus', batterie: 'binary_sensor.rauchmelder_wohnzimmer_batterie' },
@@ -164,6 +172,7 @@ button_card_templates:
           sh.zuhause = () => CFG.personen.filter(p => sh.z(p) === 'home');
           sh.nacht = () => { const h = new Date().getHours(); return h >= 22 || h < 6; };
           sh.offen = art => CFG.kontakte.filter(k => (!art || k.art === art) && sh.an(k.entity));
+          sh.manipuliert = () => CFG.kontakte.filter(k => k.manipulation && sh.an(k.manipulation));
           sh.verriegelt = () => sh.z(CFG.schloss) === 'locked';
           sh.rauchAlarm = () => CFG.rauchmelder.filter(r => sh.an(r.alarm) || ['primary_alarm', 'secondary_alarm'].includes(sh.z(r.status)));
           sh.einbruch = () => CFG.rauchmelder.some(r => sh.z(r.status) === 'intrusion_alarm');
@@ -213,6 +222,8 @@ button_card_templates:
             const offen = sh.offen();
             if (niemand && offen.length) hinweis.push((offen.length === 1 ? '1 offen · ' : `${offen.length} offen · `) + offen.map(k => k.name).join(', '));
             if (niemand && !sh.an(CFG.wache)) hinweis.push('Wachmodus aus, obwohl niemand zuhause ist');
+            const mp = sh.manipuliert();
+            if (mp.length) hinweis.push('Manipulation gemeldet · ' + mp.map(k => k.name).join(', '));
             const kp = sh.keypadGesperrt();
             if (kp) hinweis.push(`Keypad ${kp} gesperrt`);
             const vw = sh.verweigert();
@@ -300,6 +311,7 @@ button_card_templates:
           sh.wacheText = () => sh.an(CFG.wache) ? `Wachmodus an seit ${sh.wann(sh.zeit(CFG.wache))}` : 'Wachmodus aus';
           sh.pruefung = () => {
             const tueren = CFG.kontakte.filter(k => k.art === 'tuer'), fenster = CFG.kontakte.filter(k => k.art === 'fenster');
+            const aussen = CFG.kontakte.filter(k => k.art === 'aussen'), oa = sh.offen('aussen'), wa = aussen.filter(k => sh.weg(k.entity));
             const ot = sh.offen('tuer'), of = sh.offen('fenster');
             const rm = CFG.rauchmelder.filter(r => !sh.weg(r.alarm) && !sh.an(r.batterie) && !sh.an(r.alarm));
             const kam = CFG.kameras.filter(k => !sh.weg(k.kamera));
@@ -308,6 +320,7 @@ button_card_templates:
               { ok: sz === 'locked', titel: 'Haustür verriegelt', text: sz === 'locked' ? 'seit ' + sh.wann(sh.zeit(CFG.schloss)) : sz === 'jammed' ? 'blockiert' : sh.weg(CFG.schloss) ? 'Schloss nicht erreichbar' : 'aufgeschlossen seit ' + sh.wann(sh.zeit(CFG.schloss)) },
               { ok: !ot.length, titel: 'Türen zu', text: ot.length ? 'offen · ' + ot.map(k => k.name).join(', ') : `alle ${tueren.length}` },
               { ok: !of.length, titel: 'Fenster zu', text: of.length ? 'offen · ' + of.map(k => k.name).join(', ') : `alle ${fenster.length}` },
+              { ok: !oa.length && !wa.length, titel: 'Außen zu', text: [oa.length ? 'offen · ' + oa.map(k => k.name).join(', ') : '', wa.length ? 'nicht erreichbar · ' + wa.map(k => k.name).join(', ') : ''].filter(Boolean).join(' · ') || `alle ${aussen.length}` },
               { ok: rm.length === CFG.rauchmelder.length, titel: 'Rauchmelder bereit', text: `${rm.length} von ${CFG.rauchmelder.length}` },
               { ok: kam.length === CFG.kameras.length, titel: 'Kameras online', text: `${kam.length} von ${CFG.kameras.length}` },
             ];
@@ -347,9 +360,10 @@ button_card_templates:
             },
             oeffnungen: () => {
               const o = sh.offen(), niemand = sh.zuhause().length === 0;
-              const c = !o.length ? GRUEN : niemand ? AMBER : BLAU;
-              return { farbe: c, unter: `${CFG.kontakte.filter(k => k.art === 'tuer').length} Türen, ${CFG.kontakte.filter(k => k.art === 'fenster').length} Fenster`,
-                badge: sh.pille(o.length ? (niemand ? AMBER : LABEL) : GRUEN, o.length ? `${o.length} offen` : 'Alles zu') };
+              const w = CFG.kontakte.filter(k => sh.weg(k.entity)).length;
+              const c = !o.length ? (w ? AMBER : GRUEN) : niemand ? AMBER : BLAU;
+              return { farbe: c, unter: `${CFG.kontakte.filter(k => k.art === 'tuer').length} Türen, ${CFG.kontakte.filter(k => k.art === 'fenster').length} Fenster, ${CFG.kontakte.filter(k => k.art === 'aussen').length}\u00a0außen`,
+                badge: sh.pille(o.length ? (niemand ? AMBER : LABEL) : w ? AMBER : GRUEN, o.length ? `${o.length} offen` : w ? `${w} unbekannt` : 'Alles zu') };
             },
             rauch: () => {
               const alarm = sh.rauchAlarm().length || sh.einbruch() || sh.hoertAlarm().length;
@@ -452,16 +466,16 @@ button_card_templates:
           };
           sh.teil.oeffnungen = () => {
             const niemand = sh.zuhause().length === 0;
-            const feld = (art, titel) => {
+            const feld = (art, titel, breit) => {
               const alle = CFG.kontakte.filter(k => k.art === art), o = alle.filter(k => sh.an(k.entity)), weg = alle.filter(k => sh.weg(k.entity));
               const chips = o.length ? `<div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:6px;">${o.map(k => sh.chip(niemand ? AMBER : '', sh.esc(k.name))).join('')}</div>` : '';
-              return `<div style="background:${UK};border:1px solid ${UKR};border-radius:14px;padding:9px 11px;min-width:0;">
+              return `<div style="background:${UK};border:1px solid ${UKR};border-radius:14px;padding:9px 11px;min-width:0;${breit ? 'grid-column:1/-1;' : ''}">
                   <div style="font-size:11px;font-weight:600;color:${SEK};">${titel}</div>
-                  <div style="font-size:17px;font-weight:700;color:${o.length ? (niemand ? AMBER : TEXT) : GRUEN};font-variant-numeric:tabular-nums;">${o.length ? o.length : 'Alle zu'}<span style="font-size:0.66em;color:${SEK};font-weight:600;">${o.length ? ` von ${alle.length} offen` : ''}</span></div>
+                  <div style="font-size:17px;font-weight:700;color:${o.length ? (niemand ? AMBER : TEXT) : weg.length ? AMBER : GRUEN};font-variant-numeric:tabular-nums;">${o.length ? o.length : weg.length ? 'Unklar' : 'Alle zu'}<span style="font-size:0.66em;color:${SEK};font-weight:600;">${o.length ? ` von ${alle.length} offen` : ''}</span></div>
                   ${weg.length ? `<div style="font-size:11.5px;font-weight:600;color:${AMBER};">${weg.length} nicht erreichbar</div>` : ''}${chips}</div>`;
             };
-            return sh.raster(feld('tuer', 'Türen') + feld('fenster', 'Fenster'))
-              + (niemand ? '' : sh.hinweisText('Bei Anwesenheit nur zur Info. Ist niemand zuhause, wird jede offene Tür und jedes offene Fenster zum Hinweis.'));
+            return sh.raster(feld('tuer', 'Türen') + feld('fenster', 'Fenster') + feld('aussen', 'Außen', true))
+              + (niemand ? '' : sh.hinweisText('Bei Anwesenheit nur zur Info. Ist niemand zuhause, wird alles Offene zum Hinweis.'));
           };
           sh.teil.rauch = () => {
             const chips = CFG.rauchmelder.map(r => {

@@ -23,6 +23,12 @@
 #            sein koennten.
 #   Zu       im Ausklappbereich, 2-spaltiges Raster schlanker Kacheln:
 #            gruenes Symbol ohne eigene Kachel, Name.
+#   Aussen   eigene Gruppe unter dem Haus fuer Kontakte am Grundstueck
+#            (Garagentuer, Hoftor), immer sichtbar: offene und unbekannte
+#            amber als Zeile, geschlossene als schlanke Kacheln. Ein offenes
+#            Tor ist unkritisch und deshalb nie rot. Titelzeile und
+#            "15 von 17" zaehlen nur das Haus; ist dort alles zu, aber aussen
+#            etwas offen, steht im Badge "Außen offen" (amber).
 # Tipp auf einen Kontakt: more-info.
 #
 # Aufgeklappt oder nicht merkt sich nur der Browser (window.__nachtblauFensterAuf);
@@ -58,7 +64,9 @@
 # dem Handy kaeme ein reiner onclick sonst nie an. Mehr als 10 px Weg gilt
 # als Wischen.
 #
-# Kontakte: variables.kontakte (name, entity, art: fenster | tuer).
+# Kontakte: variables.kontakte (name, entity, art: fenster | tuer | garage |
+# tor). garage und tor bilden die Gruppe "Außen"; ohne solche Kontakte
+# entfaellt sie.
 #
 # Voraussetzung: custom:button-card (v7), Integration "Time & Date"
 # (sensor.time).
@@ -93,6 +101,8 @@ variables:
     - { name: Kinderzimmer 2, entity: binary_sensor.fenster_buro, art: fenster }
     - { name: Balkontür, entity: binary_sensor.balkontur, art: tuer }
     - { name: Kinderzimmer 1, entity: binary_sensor.fenster_kinderzimmer, art: fenster }
+    - { name: Garagentür, entity: binary_sensor.garagentur, art: garage }
+    - { name: Hoftor, entity: binary_sensor.hoftor, art: tor }
 styles:
   card:
     - padding: 16px 18px
@@ -167,9 +177,15 @@ custom_fields:
       // Neustart: mindestens drei weitere Kontakte mit Zeitstempel innerhalb von 5 s
       const neustart = (e) => Number.isFinite(e.t)
         && liste.filter((x) => x !== e && Number.isFinite(x.t) && Math.abs(x.t - e.t) < 5000).length >= 3;
-      const offen = liste.filter((e) => e.zustand === 'offen');
-      const unklar = liste.filter((e) => e.zustand === 'unbekannt');
-      const zu = liste.filter((e) => e.zustand === 'zu');
+      // Haus und Aussen getrennt: Kopf und rote Zeilen nur fuer das Haus
+      const istAussen = (e) => e.art === 'garage' || e.art === 'tor';
+      const haus = liste.filter((e) => !istAussen(e)), aussen = liste.filter(istAussen);
+      const offen = haus.filter((e) => e.zustand === 'offen');
+      const unklar = haus.filter((e) => e.zustand === 'unbekannt');
+      const zu = haus.filter((e) => e.zustand === 'zu');
+      const aOffen = aussen.filter((e) => e.zustand === 'offen');
+      const aUnklar = aussen.filter((e) => e.zustand === 'unbekannt');
+      const aZu = aussen.filter((e) => e.zustand === 'zu');
       const auf = !!window.__nachtblauFensterAuf;
 
       const p2 = (n) => String(n).padStart(2, '0');
@@ -234,9 +250,14 @@ custom_fields:
       // am laengsten offen zuerst: Zeit aus der Historie, sonst last_changed
       const beginn = (e) => { const h = C[schluessel(e)]; return h && Number.isFinite(h.t) ? h.t : (e.t || 0); };
       offen.sort((a, b) => beginn(a) - beginn(b));
-      const symbol = (e) => e.art === 'tuer'
-        ? (e.zustand === 'zu' ? 'mdi:door-closed' : 'mdi:door-open')
-        : (e.zustand === 'zu' ? 'mdi:window-closed' : 'mdi:window-open');
+      aOffen.sort((a, b) => beginn(a) - beginn(b));
+      const SYMBOLE = {
+        tuer: ['mdi:door-closed', 'mdi:door-open'],
+        fenster: ['mdi:window-closed', 'mdi:window-open'],
+        garage: ['mdi:garage-variant', 'mdi:garage-open-variant'],
+        tor: ['mdi:gate', 'mdi:gate-open'],
+      };
+      const symbol = (e) => (SYMBOLE[e.art] || SYMBOLE.fenster)[e.zustand === 'zu' ? 0 : 1];
       // margin:0 gegen "ha-icon { margin: auto }" aus button-card (bc-styles.ts):
       // in einer Flex-Zeile verteilt margin auto den freien Platz um das Symbol
       const ico = (e, c, g) => `<ha-icon icon="${symbol(e)}" style="flex:none;margin:0;--mdc-icon-size:${g}px;width:${g}px;height:${g}px;display:flex;color:${c};"></ha-icon>`;
@@ -244,12 +265,13 @@ custom_fields:
 
       // ---- Kopf ----
       const n = offen.length, u = unklar.length;
-      const bc = n ? ROT : (u ? AMBER : GRUEN);
-      const btxt = n ? `${n} offen` : (u ? `${u} unbekannt` : 'Alles zu');
-      const bico = (n || u)
+      const an = aOffen.length, au = aUnklar.length;
+      const bc = n ? ROT : ((u || an || au) ? AMBER : GRUEN);
+      const btxt = n ? `${n} offen` : u ? `${u} unbekannt` : an ? 'Außen offen' : au ? `${au} unbekannt` : 'Alles zu';
+      const bico = (n || u || an || au)
         ? '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8v5M12 16v.01M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg>'
         : '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
-      const unter = zu.length === liste.length ? `Alle ${liste.length} geschlossen` : `${zu.length} von ${liste.length} geschlossen`;
+      const unter = zu.length === haus.length ? `Alle ${haus.length} geschlossen` : `${zu.length} von ${haus.length} geschlossen`;
       const pfeil = zu.length
         ? `<span data-fz-pfeil style="flex:none;display:inline-flex;transform:rotate(${auf ? 180 : 0}deg);transition:transform .2s;"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" style="color:${SEK}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></span>`
         : '';
@@ -259,7 +281,7 @@ custom_fields:
             <ha-icon icon="mdi:door-open" style="--mdc-icon-size:23px;width:23px;height:23px;display:flex;color:${GRUEN};"></ha-icon>
           </div>
           <div style="min-width:0;flex:1;margin-left:4px;">
-            <div style="font-size:17px;font-weight:700;letter-spacing:-0.02em;color:${TEXT};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Fenster &amp; Türen</div>
+            <div style="font-size:17px;font-weight:700;letter-spacing:-0.02em;color:${TEXT};line-height:1.2;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;">Fenster &amp; Türen</div>
             <div style="font-size:13px;color:${SEK};margin-top:1px;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;text-wrap:balance;">${unter}</div>
           </div>
           <span style="flex:none;display:inline-flex;align-items:center;gap:6px;color:${bc};background:${tint(bc, 12)};border:1px solid ${tint(bc, 24)};font-size:13px;font-weight:700;padding:6px 12px;border-radius:12px;white-space:nowrap;">${bico}${btxt}</span>
@@ -268,7 +290,7 @@ custom_fields:
 
       // ---- Offen und unbekannt: immer sichtbar, je eine Zeile ----
       const zeile = (e) => {
-        const c = e.zustand === 'offen' ? ROT : AMBER;
+        const c = e.zustand === 'offen' && !istAussen(e) ? ROT : AMBER;
         const sub = e.zustand === 'offen' ? seit(e) : 'unbekannt';
         return `
           <div ${klick('info', e.entity)} style="cursor:pointer;display:flex;align-items:center;gap:10px;padding:7px 10px 7px 8px;border-radius:12px;background:${tint(c, 12)};border:1px solid ${tint(c, 24)};">
@@ -277,7 +299,7 @@ custom_fields:
             <div ${e.zustand === 'offen' ? `data-fz-seit="${e.entity}"` : ''} style="flex:none;font-size:12px;font-weight:600;color:${LABEL};white-space:nowrap;">${sub}</div>
           </div>`;
       };
-      holen(offen);
+      holen(offen.concat(aOffen));
       const oben = (n || u)
         ? `<div style="display:flex;flex-direction:column;gap:6px;">${offen.concat(unklar).map(zeile).join('')}</div>`
         : '';
@@ -292,8 +314,21 @@ custom_fields:
         ? `<div data-fz-zu style="${auf ? '' : 'display:none;'}"><div style="display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:6px;">${zu.map(klein).join('')}</div></div>`
         : '';
 
+      // ---- Aussen: Garagentuer und Tor, immer sichtbar ----
+      const aText = [an ? `${an} offen` : '', au ? `${au} unbekannt` : ''].filter(Boolean).join(', ') || 'Alles zu';
+      const draussen = aussen.length
+        ? `<div style="display:flex;flex-direction:column;gap:6px;">
+            <div style="display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding:0 2px;">
+              <span style="font-size:13px;font-weight:700;color:${LABEL};">Außen</span>
+              <span style="font-size:12px;font-weight:700;color:${an || au ? AMBER : GRUEN};">${aText}</span>
+            </div>
+            ${aOffen.concat(aUnklar).map(zeile).join('')}
+            ${aZu.length ? `<div style="display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:6px;">${aZu.map(klein).join('')}</div>` : ''}
+          </div>`
+        : '';
+
       return `
         <div data-fz style="display:flex;flex-direction:column;gap:12px;text-align:left;line-height:1.3;color:${TEXT};font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,'Helvetica Neue',Arial,sans-serif;">
-          ${kopf}${oben}${unten}
+          ${kopf}${oben}${unten}${draussen}
         </div>`;
     ]]]
