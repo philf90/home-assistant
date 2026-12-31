@@ -17,8 +17,16 @@
 #   sensor.unifi_kabel_clients
 #     state:      Anzahl zugeordneter Kabel-Clients
 #     attributes: ports: { "<client-mac>": ["<switch-mac>", <port>], ... }
+#                 ohne_tracker: [ { mac, name, ip, up, port, radio, wlan }, ... ]
 #
-# Die Netzplan-Karte liest das Attribut über `wired_entity`.
+# ohne_tracker nennt alle verbundenen Clients (Kabel und WLAN), für die Home
+# Assistant keinen aktiven device_tracker hat; up ist die MAC des Switches
+# oder Access Points. Nötig, weil die UniFi-Integration neue Client-Tracker
+# deaktiviert anlegt: Ohne dieses Attribut fehlt ein neues Gerät im Netzplan,
+# bis sein Tracker von Hand aktiviert ist.
+#
+# Die Netzplan-Karte liest beide Attribute über `wired_entity`, die
+# Netzwerk-Status-Karte ohne_tracker über `variables.clients`.
 #
 # Voraussetzung
 #   - lokaler API-Schlüssel der UniFi-Konsole (Einstellungen → Control Plane
@@ -32,7 +40,8 @@
 #         packages:
 #           unifi_kabel_clients: !include unifi-kabel-clients-konfig.yaml
 #   Danach Home Assistant neu starten (rest_command und Pakete laden nur beim
-#   Start).
+#   Start). Nach einer Änderung nur am Sensor genügt "Template-Entitäten neu
+#   laden".
 #
 # verify_ssl: false, weil die Konsole ein selbst signiertes Zertifikat nutzt.
 # Antwortet die Konsole nicht, bleibt die letzte Zuordnung stehen.
@@ -79,4 +88,24 @@ template:
                 {%- set ns.m = dict(ns.m, **{c.mac | lower: [c.sw_mac | lower, c.sw_port | default(none)]}) -%}
               {%- endfor -%}
               {{ ns.m }}
+            {%- endif -%}
+          ohne_tracker: >-
+            {%- if sta is not defined or sta.status != 200 or sta.content.data is not defined -%}
+              {{ this.attributes.get('ohne_tracker', []) }}
+            {%- else -%}
+              {%- set macs = integration_entities('unifi') | select('match', 'device_tracker\.')
+                    | map('state_attr', 'mac') | select('string') | map('lower') | list -%}
+              {%- set ns = namespace(l=[]) -%}
+              {%- for c in sta.content.data if c.mac | lower not in macs -%}
+                {%- set kabel = c.is_wired | default(false) -%}
+                {%- set ns.l = ns.l + [{
+                      'mac': c.mac | lower,
+                      'name': c.name | default(c.hostname | default(c.mac, true), true),
+                      'ip': c.ip | default(''),
+                      'up': (c.sw_mac if kabel else c.ap_mac) | default('') | lower,
+                      'port': c.sw_port | default(none) if kabel else none,
+                      'radio': c.radio | default(''),
+                      'wlan': not kabel}] -%}
+              {%- endfor -%}
+              {{ ns.l }}
             {%- endif -%}

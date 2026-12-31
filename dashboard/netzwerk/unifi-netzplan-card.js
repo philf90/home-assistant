@@ -25,6 +25,11 @@
  *     unifi-kabel-clients-konfig.yaml aus der Controller-API fuellt. Ohne ihn (oder
  *     fuer dort fehlende Clients) landen Kabel-Clients im Sammelknoten,
  *     ausser sie sind per `pins` einem Geraet fest zugeordnet.
+ *   - Client ohne aktiven Tracker: Die Integration legt neue Client-Tracker
+ *     deaktiviert an, sie fehlen in hass.states. Derselbe Sensor nennt sie im
+ *     Attribut ohne_tracker samt Switch oder Access Point; die Karte zeichnet
+ *     sie mit, nur ohne Mehr-Info-Dialog. Was auch dort fehlt, zeigt "+n" am
+ *     Geraet (Sensor "Clients" minus dargestellte Clients).
  *   - WAN-Leitungen: liefert die Integration nicht als Topologie, deshalb
  *     per `wan` konfiguriert. IP-Adressen und Erreichbarkeit je Leitung
  *     kommen optional aus einer zweiten Integration (z. B. "UniFi WAN" aus
@@ -61,7 +66,10 @@
  *                         restored: true), blendet die Karte selbst aus.
  *   wired_entity          Sensor mit Attribut ports: { client_mac: [switch_mac,
  *                         port] }. Kabel-Clients erscheinen dann aufklappbar
- *                         am Switch, mit Portnummer.
+ *                         am Switch, mit Portnummer. Optionales Attribut
+ *                         ohne_tracker: [{ mac, name, ip, up, port, radio,
+ *                         wlan }] mit Clients ohne aktiven device_tracker
+ *                         (up = MAC des Switches oder Access Points)
  *   pins                  device_tracker eines Kabel-Clients -> device_tracker
  *                         des Switches/Gateways, an dem er haengt (geht vor
  *                         wired_entity)
@@ -73,7 +81,7 @@
  *                         Sammelknoten, "wan" fuer alle Internetleitungen
  */
 
-const UNP_VERSION = '0.7.0';
+const UNP_VERSION = '0.8.0';
 const MAC_RE = /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i;
 // Shared Address Space nach RFC 6598, Adressen hinter Carrier-Grade-NAT
 const CGNAT_RE = /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./;
@@ -243,6 +251,7 @@ class UnifiNetzplanCard extends HTMLElement {
         wlan: [],
         lan: [],
         pinned: [],
+        omitted: 0, // bewusst nicht gezeichnet (Modem einer Leitung, hide)
       });
     }
 
@@ -285,13 +294,27 @@ class UnifiNetzplanCard extends HTMLElement {
     const wired = [];
     let wlanCount = 0;
     let lanCount = 0;
+    const tracked = new Set(); // MACs mit aktivem Tracker
+    const place = (c, up) => {
+      if (c.wlan) wlanCount++; else lanCount++;
+      const node = up && nodes.get(up);
+      if (node) node[c.wlan ? 'wlan' : 'lan'].push(c);
+      else wired.push(c);
+    };
     for (const e of uni) {
       if (!e.entity_id.startsWith('device_tracker.')) continue;
-      if (e.device_id && infraDevs.has(e.device_id)) continue;
-      if (wanDevs.has(e.entity_id) || hide.has(e.entity_id)) continue;
       const s = st[e.entity_id];
       if (!s) continue;
+      if (s.attributes.mac) tracked.add(String(s.attributes.mac).toLowerCase());
+      if (e.device_id && infraDevs.has(e.device_id)) continue;
       const online = s.state === 'home';
+      if (wanDevs.has(e.entity_id) || hide.has(e.entity_id)) {
+        const p = ports[String(s.attributes.mac || '').toLowerCase()];
+        const up = s.attributes.ap_mac || (Array.isArray(p) && p[0]);
+        const node = online && up && nodes.get(String(up).toLowerCase());
+        if (node) node.omitted++;
+        continue;
+      }
       if (!online && !cfg.show_offline_clients) continue;
       const a = s.attributes;
       const ap = a.ap_mac ? String(a.ap_mac).toLowerCase() : null;
@@ -309,13 +332,32 @@ class UnifiNetzplanCard extends HTMLElement {
         port: port && port[1] != null ? port[1] : null,
         online,
       };
-      if (ap) wlanCount++; else lanCount++;
       const pinTarget = pins[e.entity_id] && byTracker.get(pins[e.entity_id]);
-      const swNode = port && nodes.get(String(port[0]).toLowerCase());
-      if (pinTarget) pinTarget.pinned.push(c);
-      else if (ap && nodes.get(ap)) nodes.get(ap).wlan.push(c);
-      else if (swNode) swNode.lan.push(c);
-      else wired.push(c);
+      if (pinTarget) {
+        if (ap) wlanCount++; else lanCount++;
+        pinTarget.pinned.push(c);
+      } else place(c, ap || c.sw);
+    }
+
+    // Clients, die der Controller kennt, HA aber nicht: Tracker deaktiviert.
+    // Der Sensor laeuft alle 5 Minuten; ein inzwischen aktivierter Tracker geht vor.
+    const untracked = wiredS && Array.isArray(wiredS.attributes.ohne_tracker) ? wiredS.attributes.ohne_tracker : [];
+    for (const u of untracked) {
+      const mac = String((u && u.mac) || '').toLowerCase();
+      if (!MAC_RE.test(mac) || tracked.has(mac)) continue;
+      tracked.add(mac);
+      const up = String(u.up || '').toLowerCase() || null;
+      place({
+        id: null,
+        name: u.name || mac,
+        ip: u.ip || '',
+        band: BAND[u.radio] || '',
+        wlan: !!u.wlan,
+        mac,
+        sw: u.wlan ? null : up,
+        port: !u.wlan && u.port != null ? u.port : null,
+        online: true,
+      }, up);
     }
 
     // Haengt ein Kabel-Client an einem anderen Client statt an einem Switch
@@ -449,13 +491,18 @@ class UnifiNetzplanCard extends HTMLElement {
     const lanOpen = this._expanded.has(lanKey);
     const tag = n.status === 'off' ? '<span class="tag">inaktiv</span>' : n.mesh ? '<span class="tag mesh">Mesh</span>' : '';
     const pills = [];
+    // Was das Geraet selbst zaehlt, die Karte aber nicht zeigt. Clients hinter
+    // einem anderen Client (via) zaehlt der Switch nicht mit, omitted schon.
+    const direct = [...n.wlan, ...n.lan, ...n.pinned].filter((c) => c.online && !c.via).length + n.omitted;
+    const miss = n.clientsSensor != null ? n.clientsSensor - direct : 0;
+    const gap = miss > 0 ? `<span class="gap" title="Vom Gerät gezählt, hier nicht zugeordnet">+${miss}</span>` : '';
+    const wlanPill = n.kind === 'ap' || n.wlan.length > 0;
     if (n.lan.length) {
-      pills.push(`<span class="pill" role="button" tabindex="0" data-toggle="${esc(lanKey)}" aria-expanded="${lanOpen}" title="Kabel-Clients ein-/ausklappen"><ha-icon icon="${ICON.wired}"></ha-icon>${n.lan.length}<span class="chev">${lanOpen ? '▴' : '▾'}</span></span>`);
+      pills.push(`<span class="pill" role="button" tabindex="0" data-toggle="${esc(lanKey)}" aria-expanded="${lanOpen}" title="Kabel-Clients ein-/ausklappen"><ha-icon icon="${ICON.wired}"></ha-icon>${n.lan.length}${wlanPill ? '' : gap}<span class="chev">${lanOpen ? '▴' : '▾'}</span></span>`);
     } else if (n.kind !== 'ap' && !n.wlan.length && n.clientsSensor != null && n.status !== 'off') {
       pills.push(`<span class="pill quiet" title="Kabel-Clients direkt an diesem Geraet (Sensor Clients)"><ha-icon icon="${ICON.wired}"></ha-icon>${n.clientsSensor}</span>`);
     }
-    if (n.kind === 'ap' || n.wlan.length) {
-      const gap = n.clientsSensor != null && n.clientsSensor > n.wlan.length + n.lan.length ? `<span class="gap">+${n.clientsSensor - n.wlan.length - n.lan.length}</span>` : '';
+    if (wlanPill) {
       pills.push(n.wlan.length
         ? `<span class="pill" role="button" tabindex="0" data-toggle="${esc(n.id)}" aria-expanded="${open}" title="WLAN-Clients ein-/ausklappen"><ha-icon icon="${ICON.wlan}"></ha-icon>${n.wlan.length}${gap}<span class="chev">${open ? '▴' : '▾'}</span></span>`
         : `<span class="pill quiet"><ha-icon icon="${ICON.wlan}"></ha-icon>0${gap}</span>`);
@@ -489,7 +536,7 @@ class UnifiNetzplanCard extends HTMLElement {
     // wl/wd: Gruppe, die ein Klapp-Knopf ein- und ausblendet (WLAN bzw. Kabel)
     const cls = ['leaf', how === 'wlan' ? 'air wl' : '', how === 'lan' ? 'wd' : '', last ? 'last' : ''].join(' ');
     return `<li class="${cls}"${hidden ? ' hidden' : ''}>
-      <div class="client ${c.online ? '' : 'away'}" data-more="${esc(c.id)}" role="button" tabindex="0">
+      <div class="client ${c.online ? '' : 'away'} ${c.id ? '' : 'plain'}" ${c.id ? `data-more="${esc(c.id)}" role="button" tabindex="0"` : 'title="Tracker in Home Assistant nicht aktiviert"'}>
         <ha-icon icon="${c.wlan ? ICON.wlan : ICON.wired}"></ha-icon>
         <span class="txt"><span class="nm">${esc(c.name)}</span><span class="mt">${esc(meta)}</span></span>
       </div></li>`;
@@ -716,6 +763,8 @@ UnifiNetzplanCard.styles = `
   .client ha-icon { --mdc-icon-size: 16px; color: var(--unp-muted); }
   .client .nm { font-size: 13px; font-weight: 600; }
   .client.away { opacity: 0.5; }
+  .client.plain { cursor: default; }
+  .client.plain:hover { border-color: transparent; }
 
   .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--unp-line); font-size: 11.5px; color: var(--unp-muted); }
   .legend span { display: inline-flex; align-items: center; gap: 7px; }
