@@ -1,0 +1,356 @@
+# ============================================================================
+# WAN-Umschaltung – Route pausieren, Leitungswechsel merken und melden
+# ----------------------------------------------------------------------------
+# Art:           konfig
+# Bereich:       netzwerk
+# Status:        aktiv
+# Einfuegen:     Paket (packages) oder Helfer und Automationen in der
+#                Oberflaeche anlegen
+# Platzhalter:   notify.mobile_app_iphone
+#                (vor dem Einfuegen ersetzen, siehe README.md)
+# ============================================================================
+# Ausgangslage: UniFi-Gateway mit zwei Leitungen im Modus "Failover Only".
+# WAN1 (VDSL) ist die Hauptleitung, eine Policy-Based Route ("ALL TO DG WAN2",
+# Kill Switch aus) schickt den Verkehr ueber WAN2 (Glasfaser). Faellt WAN2 aus,
+# wird die Route pausiert, danach laeuft alles ueber WAN1.
+#
+#   sensor.netzwerk_aktive_leitung (Template-Helfer)
+#       Welche Leitung den Verkehr traegt: wan1, wan2, umschaltung (Leitung
+#       weg, Route noch aktiv) oder keine. Abgeleitet aus Route, Zustand der
+#       Leitungen und der vom Gateway gemeldeten Failover-Leitung, nicht am
+#       Verkehr gemessen. Fuer Netzwerk-Status, Netzplan und Internet-Route.
+#   input_boolean.wan2_regel_automatisch_pausiert
+#       Merker: an = die Automation hat die Route pausiert. Nur dann schaltet
+#       sie sie wieder ein; eine Pause von Hand bleibt.
+#   input_boolean.netzwerk_meldung_leitungswechsel
+#       Schalter "Push bei Leitungswechsel" in der Karte Internet-Route.
+#   input_datetime.netzwerk_schwenk_auf_telekom / _auf_glasfaser
+#       Letzter automatischer Schwenk. last_triggered der Automation taugt
+#       dafuer nicht: sie laeuft auch an, ohne zu schalten.
+#   Automation "WAN2-Ausfall: DG-Regel pausieren"
+#       Ausfall = WAN2 Internet aus oder WAN2-Latenz unbekannt, waehrend WAN1
+#       weiter misst (die Latenz faellt frueher aus). Pause nach 20 s,
+#       Rueckkehr nach 3 min stabiler Leitung, je bis zu 5 Schaltversuche.
+#   Automation "Netzwerk: Leitungswechsel melden"
+#       Haengt an der HA-Benachrichtigung wan2_failover der ersten Automation,
+#       merkt sich den Zeitpunkt und schickt den Push. Eigene Automation, weil
+#       die erste mode: restart nutzt: ihr Trigger auf die Route wuerde einen
+#       wartenden Push abbrechen. Die Titel der Benachrichtigung muessen in
+#       beiden Automationen gleich sein. Der Push braucht selbst Internet;
+#       er wird deshalb bei einem Fehler bis zu 10-mal versucht.
+#
+# Voraussetzung: UniFi-Network-Integration mit dem Schalter der Route und den
+# (standardmaessig deaktivierten) WAN-Latenz-Sensoren, Integration "UniFi WAN"
+# (HACS), Companion App. Entity-IDs der eigenen Konsole anpassen.
+
+template:
+  - sensor:
+      - name: "Netzwerk aktive Leitung"
+        unique_id: netzwerk_aktive_leitung
+        icon: mdi:routes
+        availability: >-
+          {{ states('switch.unifi_network_all_to_dg_wan2_2') in ['on', 'off'] and states('binary_sensor.unifi_wan_192_168_1_1_default_unifi_wan1_internet') in ['on', 'off'] and states('binary_sensor.unifi_wan_192_168_1_1_default_unifi_wan2_internet') in ['on', 'off'] }}
+        state: >-
+          {% set wan1 = is_state('binary_sensor.unifi_wan_192_168_1_1_default_unifi_wan1_internet', 'on') %}
+          {% set wan2 = is_state('binary_sensor.unifi_wan_192_168_1_1_default_unifi_wan2_internet', 'on') and not (is_state('sensor.dream_machine_special_edition_cloudflare_wan2_latency', 'unknown') and is_number(states('sensor.dream_machine_special_edition_cloudflare_wan_latency'))) %}
+          {% set failover = 'wan2' if is_state('sensor.unifi_wan_192_168_1_1_default_unifi_active_wan_id', 'WAN2') else 'wan1' %}
+          {% set soll = 'wan2' if is_state('switch.unifi_network_all_to_dg_wan2_2', 'on') else failover %}
+          {% if not wan1 and not wan2 %}keine
+          {% elif (soll == 'wan2' and wan2) or (soll == 'wan1' and wan1) %}{{ soll }}
+          {% else %}umschaltung{% endif %}
+
+input_boolean:
+  wan2_regel_automatisch_pausiert:
+    name: WAN2 Regel automatisch pausiert
+  netzwerk_meldung_leitungswechsel:
+    name: Netzwerk Meldung Leitungswechsel
+    icon: mdi:bell-alert-outline
+
+input_datetime:
+  netzwerk_schwenk_auf_telekom:
+    name: Netzwerk Schwenk auf Telekom
+    icon: mdi:arrow-right-bold-outline
+    has_date: true
+    has_time: true
+  netzwerk_schwenk_auf_glasfaser:
+    name: Netzwerk Schwenk auf Glasfaser
+    icon: mdi:arrow-u-left-top-bold
+    has_date: true
+    has_time: true
+
+automation:
+  - id: wan2_ausfall_dg_regel_pausieren
+    alias: 'WAN2-Ausfall: DG-Regel pausieren'
+    description: 'Pausiert die UniFi-Route ALL TO DG WAN2 bei WAN2-Ausfall und aktiviert sie nach stabiler Rückkehr (mindestens 3 Minuten). Als Ausfall gilt: WAN2 Internet ist off, oder die Cloudflare-Latenz fehlt nur auf WAN2 (unknown), während WAN1 weiter misst. Manuell pausierte Routen bleiben unangetastet: Reaktiviert wird nur, wenn der Merker "WAN2 Regel automatisch pausiert" gesetzt ist.'
+    mode: restart
+    triggers:
+    - trigger: template
+      id: wan2_aus
+      value_template: '{{ is_state(''binary_sensor.unifi_wan_192_168_1_1_default_unifi_wan2_internet'', ''off'') or (is_state(''binary_sensor.unifi_wan_192_168_1_1_default_unifi_wan2_internet'', ''on'') and (is_state(''sensor.dream_machine_special_edition_cloudflare_wan2_latency'', ''unknown'') and is_number(states(''sensor.dream_machine_special_edition_cloudflare_wan_latency'')))) }}'
+      for: 00:00:20
+    - trigger: template
+      id: wan2_aus
+      note: Zweiter Anlauf, falls alle 5 Versuche des ersten Laufs gescheitert sind.
+      value_template: '{{ is_state(''binary_sensor.unifi_wan_192_168_1_1_default_unifi_wan2_internet'', ''off'') or (is_state(''binary_sensor.unifi_wan_192_168_1_1_default_unifi_wan2_internet'', ''on'') and (is_state(''sensor.dream_machine_special_edition_cloudflare_wan2_latency'', ''unknown'') and is_number(states(''sensor.dream_machine_special_edition_cloudflare_wan_latency'')))) }}'
+      for: 00:05:00
+    - trigger: template
+      id: wan2_stabil
+      value_template: '{{ is_state(''binary_sensor.unifi_wan_192_168_1_1_default_unifi_wan2_internet'', ''on'') and not (is_state(''sensor.dream_machine_special_edition_cloudflare_wan2_latency'', ''unknown'') and is_number(states(''sensor.dream_machine_special_edition_cloudflare_wan_latency''))) }}'
+      for: 00:03:00
+    - trigger: template
+      id: wan2_stabil
+      note: Zweiter Anlauf, falls alle 5 Versuche des ersten Laufs gescheitert sind.
+      value_template: '{{ is_state(''binary_sensor.unifi_wan_192_168_1_1_default_unifi_wan2_internet'', ''on'') and not (is_state(''sensor.dream_machine_special_edition_cloudflare_wan2_latency'', ''unknown'') and is_number(states(''sensor.dream_machine_special_edition_cloudflare_wan_latency''))) }}'
+      for: 00:10:00
+    - trigger: state
+      id: route
+      note: Auch "off", damit eine Rückkehr nachgeholt wird, wenn der Schalter zum Zeitpunkt der Reaktivierung nicht verfügbar war.
+      entity_id: switch.unifi_network_all_to_dg_wan2_2
+      to:
+      - 'on'
+      - 'off'
+      for: 00:00:10
+    - trigger: homeassistant
+      id: ha_start
+      event: start
+    actions:
+    - choose:
+      - alias: WAN2 ausgefallen und Route aktiv
+        conditions:
+        - condition: template
+          value_template: '{{ is_state(''binary_sensor.unifi_wan_192_168_1_1_default_unifi_wan2_internet'', ''off'') or (is_state(''binary_sensor.unifi_wan_192_168_1_1_default_unifi_wan2_internet'', ''on'') and (is_state(''sensor.dream_machine_special_edition_cloudflare_wan2_latency'', ''unknown'') and is_number(states(''sensor.dream_machine_special_edition_cloudflare_wan_latency'')))) }}'
+        - condition: state
+          entity_id: switch.unifi_network_all_to_dg_wan2_2
+          state: 'on'
+        sequence:
+        - alias: Ausfall 20 s bestätigen, wenn er nicht schon feststeht
+          if:
+          - condition: not
+            conditions:
+            - condition: trigger
+              id: wan2_aus
+            - condition: state
+              entity_id: binary_sensor.unifi_wan_192_168_1_1_default_unifi_wan2_internet
+              state: 'off'
+              for: 00:00:20
+            - condition: and
+              conditions:
+              - condition: trigger
+                id: route
+              - condition: state
+                entity_id: input_boolean.wan2_regel_automatisch_pausiert
+                state: 'on'
+          then:
+          - wait_template: '{{ not (is_state(''binary_sensor.unifi_wan_192_168_1_1_default_unifi_wan2_internet'', ''off'') or (is_state(''binary_sensor.unifi_wan_192_168_1_1_default_unifi_wan2_internet'', ''on'') and (is_state(''sensor.dream_machine_special_edition_cloudflare_wan2_latency'', ''unknown'') and is_number(states(''sensor.dream_machine_special_edition_cloudflare_wan_latency''))))) }}'
+            timeout: 00:00:20
+            continue_on_timeout: true
+          - condition: template
+            value_template: '{{ not wait.completed }}'
+          - condition: state
+            entity_id: switch.unifi_network_all_to_dg_wan2_2
+            state: 'on'
+        - action: input_boolean.turn_on
+          target:
+            entity_id: input_boolean.wan2_regel_automatisch_pausiert
+        - alias: Pausieren, höchstens 5 Versuche
+          repeat:
+            while:
+            - condition: template
+              value_template: '{{ repeat.index <= 5 }}'
+            - condition: template
+              value_template: '{{ is_state(''binary_sensor.unifi_wan_192_168_1_1_default_unifi_wan2_internet'', ''off'') or (is_state(''binary_sensor.unifi_wan_192_168_1_1_default_unifi_wan2_internet'', ''on'') and (is_state(''sensor.dream_machine_special_edition_cloudflare_wan2_latency'', ''unknown'') and is_number(states(''sensor.dream_machine_special_edition_cloudflare_wan_latency'')))) }}'
+            - condition: not
+              conditions:
+              - condition: state
+                entity_id: switch.unifi_network_all_to_dg_wan2_2
+                state: 'off'
+            sequence:
+            - action: switch.turn_off
+              target:
+                entity_id: switch.unifi_network_all_to_dg_wan2_2
+              continue_on_error: true
+            - wait_template: '{{ is_state(''switch.unifi_network_all_to_dg_wan2_2'', ''off'') }}'
+              timeout: 00:00:20
+              continue_on_timeout: true
+        - if:
+          - condition: state
+            entity_id: switch.unifi_network_all_to_dg_wan2_2
+            state: 'off'
+          then:
+          - action: persistent_notification.create
+            data:
+              notification_id: wan2_failover
+              title: WAN2 ausgefallen
+              message: 'Route ALL TO DG WAN2 wurde um {{ now().strftime(''%H:%M:%S'') }} pausiert. Der Verkehr sollte jetzt über WAN1 laufen. WAN2 Internet: {{ states(''binary_sensor.unifi_wan_192_168_1_1_default_unifi_wan2_internet'') }}, WAN2 Latenz: {{ states(''sensor.dream_machine_special_edition_cloudflare_wan2_latency'') }}.'
+          else:
+          - if:
+            - condition: state
+              entity_id: switch.unifi_network_all_to_dg_wan2_2
+              state: 'on'
+            then:
+            - action: input_boolean.turn_off
+              target:
+                entity_id: input_boolean.wan2_regel_automatisch_pausiert
+          - action: persistent_notification.create
+            data:
+              notification_id: wan2_failover
+              title: 'WAN2: Route nicht pausiert'
+              message: 'Route ALL TO DG WAN2 ließ sich nicht pausieren. Route: {{ states(''switch.unifi_network_all_to_dg_wan2_2'') }}, WAN2 Internet: {{ states(''binary_sensor.unifi_wan_192_168_1_1_default_unifi_wan2_internet'') }}, WAN2 Latenz: {{ states(''sensor.dream_machine_special_edition_cloudflare_wan2_latency'') }}. Bitte in UniFi prüfen.'
+      - alias: WAN2 online, Route bereits aktiv - Merker aufräumen
+        conditions:
+        - condition: template
+          value_template: '{{ is_state(''binary_sensor.unifi_wan_192_168_1_1_default_unifi_wan2_internet'', ''on'') and not (is_state(''sensor.dream_machine_special_edition_cloudflare_wan2_latency'', ''unknown'') and is_number(states(''sensor.dream_machine_special_edition_cloudflare_wan_latency''))) }}'
+        - condition: state
+          entity_id: input_boolean.wan2_regel_automatisch_pausiert
+          state: 'on'
+        - condition: state
+          entity_id: switch.unifi_network_all_to_dg_wan2_2
+          state: 'on'
+        sequence:
+        - action: input_boolean.turn_off
+          target:
+            entity_id: input_boolean.wan2_regel_automatisch_pausiert
+      - alias: WAN2 online und Route automatisch pausiert
+        conditions:
+        - condition: template
+          value_template: '{{ is_state(''binary_sensor.unifi_wan_192_168_1_1_default_unifi_wan2_internet'', ''on'') and not (is_state(''sensor.dream_machine_special_edition_cloudflare_wan2_latency'', ''unknown'') and is_number(states(''sensor.dream_machine_special_edition_cloudflare_wan_latency''))) }}'
+        - condition: state
+          entity_id: input_boolean.wan2_regel_automatisch_pausiert
+          state: 'on'
+        sequence:
+        - alias: 3 Minuten Stabilität abwarten, wenn nicht schon der Auslöser gewartet hat
+          if:
+          - condition: not
+            conditions:
+            - condition: trigger
+              id: wan2_stabil
+          then:
+          - wait_template: '{{ not (is_state(''binary_sensor.unifi_wan_192_168_1_1_default_unifi_wan2_internet'', ''on'') and not (is_state(''sensor.dream_machine_special_edition_cloudflare_wan2_latency'', ''unknown'') and is_number(states(''sensor.dream_machine_special_edition_cloudflare_wan_latency'')))) }}'
+            timeout: 00:03:00
+            continue_on_timeout: true
+          - condition: template
+            value_template: '{{ not wait.completed }}'
+        - alias: Aktivieren, höchstens 5 Versuche
+          repeat:
+            while:
+            - condition: template
+              value_template: '{{ repeat.index <= 5 }}'
+            - condition: template
+              value_template: '{{ is_state(''binary_sensor.unifi_wan_192_168_1_1_default_unifi_wan2_internet'', ''on'') and not (is_state(''sensor.dream_machine_special_edition_cloudflare_wan2_latency'', ''unknown'') and is_number(states(''sensor.dream_machine_special_edition_cloudflare_wan_latency''))) }}'
+            - condition: not
+              conditions:
+              - condition: state
+                entity_id: switch.unifi_network_all_to_dg_wan2_2
+                state: 'on'
+            sequence:
+            - action: switch.turn_on
+              target:
+                entity_id: switch.unifi_network_all_to_dg_wan2_2
+              continue_on_error: true
+            - wait_template: '{{ is_state(''switch.unifi_network_all_to_dg_wan2_2'', ''on'') }}'
+              timeout: 00:00:20
+              continue_on_timeout: true
+        - if:
+          - condition: state
+            entity_id: switch.unifi_network_all_to_dg_wan2_2
+            state: 'on'
+          then:
+          - action: input_boolean.turn_off
+            target:
+              entity_id: input_boolean.wan2_regel_automatisch_pausiert
+          - action: persistent_notification.create
+            data:
+              notification_id: wan2_failover
+              title: WAN2 wieder online
+              message: Route ALL TO DG WAN2 ist seit {{ now().strftime('%H:%M:%S') }} wieder aktiv.
+          else:
+          - action: persistent_notification.create
+            data:
+              notification_id: wan2_failover
+              title: 'WAN2: Route nicht aktiviert'
+              message: 'WAN2 ist wieder online, aber Route ALL TO DG WAN2 ließ sich nicht aktivieren. Zustand: {{ states(''switch.unifi_network_all_to_dg_wan2_2'') }}. Bitte in UniFi prüfen.'
+
+  - id: netzwerk_leitungswechsel_melden
+    alias: "Netzwerk: Leitungswechsel melden"
+    description: >-
+      Netzwerk-View, Karte Internet-Route: merkt sich bei jeder Benachrichtigung wan2_failover der Automation
+      "WAN2-Ausfall: DG-Regel pausieren" den Zeitpunkt des Schwenks und schickt einen Push aufs iPhone, solange
+      input_boolean.netzwerk_meldung_leitungswechsel an ist. Die Titel müssen zu jener Automation passen.
+      Repo: dashboard/netzwerk/wan-umschaltung-konfig.yaml.
+    mode: queued
+    max: 10
+    triggers:
+      - trigger: persistent_notification
+        notification_id: wan2_failover
+        update_type:
+          - added
+          - updated
+    conditions: []
+    variables:
+      titel: "{{ trigger.notification.title }}"
+      zeitpunkt: "{{ as_timestamp(trigger.notification.created_at) | int }}"
+      uhrzeit: "{{ as_timestamp(trigger.notification.created_at) | timestamp_custom('%H:%M') }}"
+    actions:
+      - alias: Zeitpunkt des Schwenks merken, auch wenn der Push aus ist
+        choose:
+          - conditions: "{{ titel == 'WAN2 ausgefallen' }}"
+            sequence:
+              - action: input_datetime.set_datetime
+                target:
+                  entity_id: input_datetime.netzwerk_schwenk_auf_telekom
+                data:
+                  timestamp: "{{ zeitpunkt }}"
+          - conditions: "{{ titel == 'WAN2 wieder online' }}"
+            sequence:
+              - action: input_datetime.set_datetime
+                target:
+                  entity_id: input_datetime.netzwerk_schwenk_auf_glasfaser
+                data:
+                  timestamp: "{{ zeitpunkt }}"
+      - condition: state
+        entity_id: input_boolean.netzwerk_meldung_leitungswechsel
+        state: "on"
+      - variables:
+          minuten: >-
+            {{ ((zeitpunkt - state_attr('input_datetime.netzwerk_schwenk_auf_telekom', 'timestamp') | float(0)) / 60) | round(0) | int }}
+          push_titel: >-
+            {{ {'WAN2 ausgefallen': 'Internet läuft über Telekom',
+                'WAN2 wieder online': 'Internet wieder über Glasfaser',
+                'WAN2: Route nicht pausiert': 'Route nicht pausiert',
+                'WAN2: Route nicht aktiviert': 'Route nicht eingeschaltet'}.get(titel, titel) }}
+          push_text: >-
+            {{ {'WAN2 ausgefallen': 'Glasfaser ausgefallen, Route um ' ~ uhrzeit ~ ' Uhr automatisch pausiert.',
+                'WAN2 wieder online': 'Route um ' ~ uhrzeit ~ ' Uhr wieder eingeschaltet, nach ' ~ minuten ~ ' min.',
+                'WAN2: Route nicht pausiert': 'Glasfaser ist ausgefallen, die Umschaltung hat nicht geklappt. Bitte in UniFi prüfen.',
+                'WAN2: Route nicht aktiviert': 'Glasfaser ist wieder da, die Route blieb pausiert. Bitte in UniFi prüfen.'}.get(titel, trigger.notification.message) }}
+          gesendet: false
+      - alias: Dem Verkehr nach dem Schwenk Zeit geben
+        if:
+          - condition: template
+            value_template: "{{ titel == 'WAN2 ausgefallen' }}"
+        then:
+          - delay: "00:00:10"
+      - alias: Push senden, bei einem Fehler bis zu 10 Versuche
+        repeat:
+          while:
+            - condition: template
+              value_template: "{{ not gesendet and repeat.index <= 10 }}"
+          sequence:
+            - if:
+                - condition: template
+                  value_template: "{{ repeat.index > 1 }}"
+              then:
+                - delay: "00:00:20"
+            - alias: Bricht beim Fehler vor "gesendet" ab
+              continue_on_error: true
+              sequence:
+                - action: notify.mobile_app_iphone
+                  data:
+                    title: "{{ push_titel }}"
+                    message: "{{ push_text }}"
+                    data:
+                      url: /dashboard-technik/netzwerk
+                      clickAction: /dashboard-technik/netzwerk
+                      group: netzwerk
+                - variables:
+                    gesendet: true

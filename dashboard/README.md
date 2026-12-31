@@ -110,6 +110,7 @@ Alle Karten, Views, Templates, Konfig-Dateien und Entwürfe nach Bereich. Titel,
 | [`docker-verlauf-karte.yaml`](netzwerk/docker-verlauf-karte.yaml) | karte | Docker-Verlauf – Container und Image-Speicher ueber 7 Tage | button-card, card-mod, plotly-graph | – | aktiv |
 | [`docker-view.yaml`](netzwerk/docker-view.yaml) | view | Docker – komplette Ansicht | decluttering-card | `benutzer_id_1/benutzer_id_2` | aktiv |
 | [`homematic-view.yaml`](netzwerk/homematic-view.yaml) | view | Homematic IP – komplette Ansicht | button-card, card-mod, decluttering-card | `*_seriennr`, `kind_1/kind_2`, `benutzer_id_1/benutzer_id_2` | aktiv |
+| [`internet-route-karte.yaml`](netzwerk/internet-route-karte.yaml) | karte | Internet-Route | button-card, card-mod | – | aktiv |
 | [`netzwerk-view.yaml`](netzwerk/netzwerk-view.yaml) | view | Netzwerk – komplette Ansicht | decluttering-card | `benutzer_id_1/benutzer_id_2` | aktiv |
 | [`system-karte.yaml`](netzwerk/system-karte.yaml) | karte | System – Home Assistant und Proxmox-VM | button-card, card-mod, uptime-card | – | aktiv |
 | [`unifi-kabel-clients-konfig.yaml`](netzwerk/unifi-kabel-clients-konfig.yaml) | konfig | UniFi-Kabel-Clients – Switch und Port je Kabel-Client | – | – | aktiv |
@@ -120,6 +121,7 @@ Alle Karten, Views, Templates, Konfig-Dateien und Entwürfe nach Bereich. Titel,
 | [`unifi-udm-system-karte-v2.yaml`](netzwerk/unifi-udm-system-karte-v2.yaml) | karte | UDM SE System v2 – CPU, RAM, Temperatur, PoE | button-card, card-mod | – | aktiv |
 | [`unifi-unas-pro-karte.yaml`](netzwerk/unifi-unas-pro-karte.yaml) | karte | UNAS Pro – Speicher, CPU, RAM, Schaechte | button-card, card-mod | – | aktiv |
 | [`unifi-verlauf-karte.yaml`](netzwerk/unifi-verlauf-karte.yaml) | karte | Netzwerk-Verlauf – aufklappbar | button-card, card-mod, expander-card, plotly-graph, uptime-card | – | aktiv |
+| [`wan-umschaltung-konfig.yaml`](netzwerk/wan-umschaltung-konfig.yaml) | konfig | WAN-Umschaltung – Route pausieren, Leitungswechsel merken und melden | – | `notify.mobile_app_iphone` | aktiv |
 | [`wlan-karte-v2.yaml`](netzwerk/wlan-karte-v2.yaml) | karte | WLAN – Netzliste mit QR-Pop-ups | bubble-card, button-card, card-mod | `wlan_heim/wlan_gast` | aktiv |
 | [`docker-host-karte.yaml`](netzwerk/archiv/docker-host-karte.yaml) | karte | Docker-Host – Status, CPU, RAM, Disk und Versionen | button-card, card-mod | – | archiv, ersetzt durch `docker-hosts-karte.yaml` |
 | [`homematic-karte.yaml`](netzwerk/archiv/homematic-karte.yaml) | karte | Homematic IP / OpenCCU | button-card, card-mod, homematicip-system-health-card | `*_seriennr` | archiv, ersetzt durch `homematic-view.yaml` |

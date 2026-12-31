@@ -1,0 +1,236 @@
+# ============================================================================
+# Internet-Route
+# ----------------------------------------------------------------------------
+# Art:           karte
+# Bereich:       netzwerk
+# Status:        aktiv
+# Karten:        button-card, card-mod
+# Templates:     keine
+# Einfuegen:     Karte hinzufuegen -> Manuell
+# Platzhalter:   keine
+# ============================================================================
+# Internet-Route – Nachtblau-Karte
+#
+# Zeigt, ob die Route "ALL TO DG WAN2" des UniFi-Gateways aktiv ist, ueber
+# welche Leitung das Internet laeuft und wann die Automation zuletzt
+# umgeschaltet hat.
+#
+#   Kopf      Badge aktiv / schaltet um / hängt / pausiert / unbekannt;
+#             Unterzeile: automatisch oder von Hand pausiert
+#   Leitung   genutzte Leitung (sensor.netzwerk_aktive_leitung)
+#   Schwenk   letzter automatischer Schwenk auf Telekom und zurueck
+#   Push      input_boolean.netzwerk_meldung_leitungswechsel schaltet den Push
+#             der Automation "Netzwerk: Leitungswechsel melden"; Schalter wie
+#             in docker-ereignisse-karte.yaml
+#
+# Die Karte schaltet die Route nicht; Antippen oeffnet den Verlauf der
+# genutzten Leitung. "hängt": die Umschaltung dauert laenger als 3 min.
+#
+# Voraussetzung: custom:button-card, card-mod (HACS), Helfer und Automationen
+#                aus wan-umschaltung-konfig.yaml, UniFi-Network-Integration.
+type: vertical-stack
+card_mod:
+  style: |
+    #root {
+      background: linear-gradient(180deg, var(--nachtblau-huelle-oben, #1b2231) 0%, var(--nachtblau-huelle-unten, #171d29) 55%) !important;
+      border: 1px solid var(--nachtblau-huelle-rand, rgba(255, 255, 255, 0.05)) !important;
+      border-radius: 22px !important;
+      box-shadow: 0 18px 44px -22px var(--nachtblau-schatten, rgba(0, 0, 0, 0.7)) !important;
+      padding: 16px 18px !important;
+      gap: 10px !important;
+    }
+cards:
+  - type: custom:button-card
+    entity: sensor.netzwerk_aktive_leitung
+    show_icon: false
+    show_name: false
+    show_state: false
+    tap_action:
+      action: more-info
+    variables:
+      route: switch.unifi_network_all_to_dg_wan2_2
+      merker: input_boolean.wan2_regel_automatisch_pausiert
+      automatik: automation.wan2_ausfall_dg_regel_pausieren
+      hin: input_datetime.netzwerk_schwenk_auf_telekom
+      zurueck: input_datetime.netzwerk_schwenk_auf_glasfaser
+      internet: binary_sensor.unifi_wan_192_168_1_1_default_unifi_wan2_internet
+      # Latenz beider Leitungen: erkennt den Ausfall frueher und haelt die
+      # Karte aktuell ("Heute" nach Mitternacht), weil sie sich laufend aendert
+      latenz: sensor.dream_machine_special_edition_cloudflare_wan2_latency
+      latenz_ersatz: sensor.dream_machine_special_edition_cloudflare_wan_latency
+      namen:
+        wan1: Telekom VDSL
+        wan2: Deutsche Glasfaser
+    custom_fields:
+      body: |
+        [[[
+          const G='var(--nachtblau-gruen, #a6d49e)', A='var(--nachtblau-amber, #e6b566)', R='var(--nachtblau-rot, #f0736a)', M='var(--nachtblau-text-sekundaer, #8794a5)', V='var(--nachtblau-text, #f2f5f8)', L='var(--nachtblau-label, #b4c0cf)';
+          const z=(id)=>states[id]?states[id].state:'';
+          const ts=(id)=>{ const v=states[id]&&states[id].attributes.timestamp; return v>86400?v*1000:0; };
+          const uhr=(t)=>new Date(t).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'});
+          const wann=(t)=>{
+            const tag=(d)=>new Date(d.getFullYear(),d.getMonth(),d.getDate()).getTime();
+            const n=Math.round((tag(new Date())-tag(new Date(t)))/86400000);
+            return `${n===0?'Heute':n===1?'Gestern':new Date(t).toLocaleDateString('de-DE',{day:'2-digit',month:'2-digit'})} ${uhr(t)}`;
+          };
+          const dauer=(ms)=>{ const m=Math.max(1,Math.round(ms/60000)); return m<60?`${m} min`:`${Math.floor(m/60)} h${m%60?` ${m%60} min`:''}`; };
+
+          const route=z(variables.route), leitung=entity?entity.state:'';
+          const auto=z(variables.merker)==='on', wacht=z(variables.automatik)==='on';
+          const lat=z(variables.latenz), lat2=z(variables.latenz_ersatz);
+          const da=z(variables.internet)==='on' && !(lat==='unknown' && Number.isFinite(parseFloat(lat2)));
+          const hin=ts(variables.hin), zur=ts(variables.zurueck);
+          const haengt=leitung==='umschaltung' && Date.now()-Date.parse(entity.last_changed)>180000;
+
+          // --- Kopf ---
+          let c=M, badge='unbekannt', sub='UniFi meldet keinen Zustand';
+          if(route==='on'){
+            c=G; badge='aktiv'; sub=wacht?'Automatik wacht':`<span style="color:${A}">Automatik ist aus</span>`;
+            if(leitung==='umschaltung'){
+              c=haengt?R:A; badge=haengt?'hängt':'schaltet um';
+              sub=haengt?'Bitte in UniFi prüfen':'Route wird gleich pausiert';
+            }
+          } else if(route==='off'){
+            c=A; badge='pausiert';
+            sub=!auto?'von Hand, bleibt pausiert':!wacht?'Automatik ist aus, bleibt pausiert':`automatisch${hin?`, seit ${uhr(hin)} Uhr`:''}`;
+          }
+
+          // --- genutzte Leitung ---
+          const name=variables.namen[leitung];
+          const ziel=name||{umschaltung:'wird umgeschaltet',keine:'kein Internet'}[leitung]||'unbekannt';
+          const zc=leitung==='wan2'?G:leitung==='wan1'?A:leitung==='keine'||haengt?R:leitung==='umschaltung'?A:M;
+          const zi=name?'mdi:check-network-outline':leitung==='umschaltung'?'mdi:swap-horizontal':'mdi:close-network-outline';
+
+          // --- Schwenk zurueck ---
+          let zw=zur?wann(zur):'noch nie', zt=zur&&hin&&zur>=hin?`nach ${dauer(zur-hin)}`:'';
+          if(auto && route==='off'){ zw=da?'gleich':'offen'; zt=da?'Glasfaser ist zurück, 3 min Prüfung':'sobald 3 min stabil'; }
+          else if(hin>zur){ zw='von Hand'; zt='nicht durch die Automatik'; }
+
+          const ico=(i,g,f)=>`<ha-icon icon="${i}" style="--mdc-icon-size:${g}px;--ha-icon-display:block;width:${g}px;height:${g}px;display:block;margin:0;flex:0 0 auto;color:${f};"></ha-icon>`;
+          const uk='background:var(--nachtblau-unterkachel, rgba(255, 255, 255, 0.028));border:1px solid var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06));border-radius:14px;';
+          const kachel=(i,f,t,w,u)=>`<div style="${uk}padding:10px 11px;min-width:0;display:flex;flex-direction:column;gap:3px;">
+              <span style="display:flex;align-items:center;gap:6px;font-size:11.5px;color:${M};">${ico(i,15,f)}${t}</span>
+              <span style="font-size:16px;font-weight:700;letter-spacing:-0.02em;color:${V};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${w}</span>
+              <span style="font-size:11.5px;line-height:1.3;color:${M};text-wrap:balance;">${u}</span></div>`;
+
+          return `<div style="display:flex;flex-direction:column;gap:10px;text-align:left;">
+            <div style="display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:14px;">
+              <div style="width:44px;height:44px;box-sizing:border-box;border-radius:13px;display:grid;place-items:center;background:color-mix(in srgb, ${c} 16%, transparent);border:1px solid color-mix(in srgb, ${c} 24%, transparent);">${ico('mdi:routes',23,c)}</div>
+              <div style="min-width:0;">
+                <div style="font-size:17px;font-weight:700;letter-spacing:-0.02em;color:${V};line-height:1.2;">Internet-Route</div>
+                <div style="font-size:12.5px;line-height:1.3;color:${M};margin-top:2px;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;text-wrap:balance;">${sub}</div></div>
+              <span style="display:inline-flex;align-items:center;gap:6px;color:${c};background:color-mix(in srgb, ${c} 12%, transparent);border:1px solid color-mix(in srgb, ${c} 24%, transparent);font-size:12.5px;font-weight:700;padding:6px 12px;border-radius:12px;white-space:nowrap;">
+                <span style="width:7px;height:7px;border-radius:50%;background:${c};box-shadow:0 0 0 3px color-mix(in srgb, ${c} 18%, transparent);"></span>${badge}</span>
+            </div>
+            <div style="${uk}padding:10px 12px;display:flex;align-items:center;gap:12px;">${ico(zi,22,zc)}
+              <span style="min-width:0;"><span style="display:block;font-size:11.5px;color:${M};">${name?'Internet läuft über':'Internetverbindung'}</span>
+              <span style="display:block;font-size:16px;font-weight:700;letter-spacing:-0.02em;color:${V};">${ziel}</span></span></div>
+            <div style="font-size:12px;font-weight:700;color:${L};padding:2px 2px 0;">Letzter automatischer Schwenk</div>
+            <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;">
+              ${kachel('mdi:arrow-right-bold-outline',A,'Auf Telekom',hin?wann(hin):'noch nie',hin?'Glasfaser ausgefallen':'')}
+              ${kachel('mdi:arrow-u-left-top-bold',G,'Auf Glasfaser',zw,zt)}
+            </div>
+          </div>`;
+        ]]]
+    styles:
+      card:
+        - background: none
+        - box-shadow: none
+        - border: none
+        - border-radius: 0
+        - padding: 0
+        - overflow: visible
+      grid:
+        - grid-template-areas: '"body"'
+        - grid-template-columns: minmax(0, 1fr)
+        - grid-template-rows: min-content
+      custom_fields:
+        body:
+          - justify-self: stretch
+          - white-space: normal
+          - overflow: visible
+
+  # ---- Push bei Leitungswechsel; Schalter wie in docker-ereignisse-karte.yaml ----
+  - type: custom:button-card
+    entity: input_boolean.netzwerk_meldung_leitungswechsel
+    icon: mdi:bell-alert-outline
+    show_icon: true
+    show_name: false
+    show_state: false
+    variables:
+      an: '[[[ return !!entity && entity.state === "on"; ]]]'
+    tap_action:
+      action: toggle
+    hold_action:
+      action: more-info
+    custom_fields:
+      titel: >-
+        <span style="font-size:14px;font-weight:700;color:var(--nachtblau-text, #f2f5f8);">Push bei Leitungswechsel</span>
+      info: |
+        [[[
+          const txt = variables.an ? 'an · Ausfall, Rückkehr, Fehler' : 'aus · Meldung nur in Home Assistant';
+          return `<span style="font-size:12px;color:var(--nachtblau-text-sekundaer, #8794a5);">${txt}</span>`;
+        ]]]
+      knopf: |
+        [[[
+          const gruen = 'var(--nachtblau-gruen, #a6d49e)';
+          const spur = variables.an
+            ? `background:color-mix(in srgb, ${gruen} 24%, transparent);border:1px solid color-mix(in srgb, ${gruen} 50%, transparent);`
+            : 'background:var(--nachtblau-aus, #3a4453);border:1px solid var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06));';
+          const punkt = variables.an ? `left:18px;background:${gruen};` : 'left:2px;background:var(--nachtblau-muted, #6e7988);';
+          return `<span style="position:relative;display:block;width:40px;height:24px;box-sizing:border-box;border-radius:12px;transition:background .2s;${spur}"><span style="position:absolute;top:2px;width:18px;height:18px;border-radius:50%;transition:left .2s;${punkt}"></span></span>`;
+        ]]]
+    styles:
+      card:
+        - border-radius: 14px
+        - padding: 8px 8px 8px 10px
+        - box-shadow: none
+        - background: 'var(--nachtblau-unterkachel, rgba(255, 255, 255, 0.028))'
+        - border: 1px solid var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06))
+      grid:
+        - grid-template-areas: '"i titel knopf" "i info knopf"'
+        - grid-template-columns: 36px minmax(0, 1fr) 52px
+        - grid-template-rows: min-content min-content
+        - column-gap: 12px
+        - row-gap: 3px
+        - align-items: center
+      img_cell:
+        - width: 36px
+        - height: 36px
+        - box-sizing: border-box
+        - border-radius: 11px
+        - margin: 0
+        - align-self: center
+        - background: |
+            [[[ return variables.an ? 'color-mix(in srgb, var(--nachtblau-amber, #e6b566) 16%, transparent)' : 'var(--nachtblau-neutral-kachel, rgba(255, 255, 255, 0.05))'; ]]]
+        - border: |
+            [[[ return variables.an ? '1px solid color-mix(in srgb, var(--nachtblau-amber, #e6b566) 24%, transparent)' : '1px solid var(--nachtblau-unterkachel-rand, rgba(255, 255, 255, 0.06))'; ]]]
+      icon:
+        - width: 19px
+        - height: 19px
+        - margin: 0
+        - --ha-icon-display: block
+        - color: '[[[ return variables.an ? "var(--nachtblau-amber, #e6b566)" : "var(--nachtblau-muted, #6e7988)"; ]]]'
+      custom_fields:
+        titel:
+          - justify-self: start
+          - align-self: end
+          - text-align: left
+        info:
+          - justify-self: start
+          - align-self: start
+          - min-width: 0
+          - max-width: 100%
+          - overflow: hidden
+          - white-space: normal
+          - display: -webkit-box
+          - -webkit-box-orient: vertical
+          - -webkit-line-clamp: '2'
+          - text-wrap: balance
+          - font-size: 12px
+          - line-height: 1.25
+          - margin-top: 5px
+          - text-align: left
+        knopf:
+          - justify-self: center
+          - align-self: center
