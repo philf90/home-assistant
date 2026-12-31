@@ -38,7 +38,11 @@
  *
  * Optionen (alle optional):
  *   title                 Kartentitel (Standard "Netzplan")
- *   wan                   Liste der Internetleitungen: name, detail, primary,
+ *   active_entity         Sensor, der die genutzte Leitung meldet: die id einer
+ *                         Leitung, "umschaltung" oder "keine". Bestimmt die
+ *                         Badges aktiv, Backup und Ausfall. Ohne ihn gilt die
+ *                         Leitung mit primary als aktiv.
+ *   wan                   Liste der Internetleitungen: name, id, detail, primary,
  *                         entity (Status: binary_sensor oder Messwert),
  *                         device (device_tracker des Modems),
  *                         internet_entity (binary_sensor Erreichbarkeit; wenn
@@ -69,7 +73,7 @@
  *                         Sammelknoten, "wan" fuer alle Internetleitungen
  */
 
-const UNP_VERSION = '0.6.0';
+const UNP_VERSION = '0.7.0';
 const MAC_RE = /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i;
 // Shared Address Space nach RFC 6598, Adressen hinter Carrier-Grade-NAT
 const CGNAT_RE = /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./;
@@ -360,6 +364,7 @@ class UnifiNetzplanCard extends HTMLElement {
       const s = id && st[id];
       return s && !['unknown', 'unavailable', ''].includes(s.state) ? s.state : '';
     };
+    const active = known(this._config.active_entity);
     return (this._config.wan || []).map((w, i) => {
       const s = w.entity && st[w.entity];
       let status = 'none';
@@ -375,13 +380,24 @@ class UnifiNetzplanCard extends HTMLElement {
       }
       const net = w.internet_entity && st[w.internet_entity];
       if (net) status = net.state === 'on' ? 'ok' : net.state === 'off' || net.state === 'unavailable' ? 'bad' : 'warn';
+      // Rolle: aktiv, Ausfall oder Backup; leer, wenn der Sensor nichts meldet.
+      // Bei einer Umschaltung kann internet_entity noch "on" sein, weil die
+      // Latenz frueher ausfaellt: dann ist die bevorzugte Leitung gemeint.
+      const others = (this._config.wan || []).some((o) => o !== w && o.internet_entity && st[o.internet_entity] && st[o.internet_entity].state === 'off');
+      if (active === 'umschaltung' && w.primary && status === 'ok' && !others) status = 'warn';
+      let role = w.primary ? 'aktiv' : 'Backup';
+      if (this._config.active_entity) {
+        if (!active) role = '';
+        else if (status === 'bad' || (active === 'umschaltung' && status === 'warn')) role = 'Ausfall';
+        else role = active === w.id ? 'aktiv' : 'Backup';
+      }
       const ip = known(w.ip_entity);
       const d = w.device && st[w.device];
       return {
         key: `wan:${i}`,
         name: w.name || 'WAN',
         detail: w.detail || '',
-        primary: !!w.primary,
+        role,
         status,
         value,
         ip,
@@ -510,10 +526,10 @@ class UnifiNetzplanCard extends HTMLElement {
       const act = body
         ? `data-toggle="${w.key}" aria-expanded="${open}" title="Details ein-/ausklappen"`
         : (w.moreDetail ? `data-more="${esc(w.moreDetail)}"` : '');
-      return `<div class="wan ${w.primary ? 'primary' : 'standby'} s-${w.status}">
+      return `<div class="wan ${w.role === 'aktiv' ? 'primary' : w.role === 'Ausfall' ? 'standby down' : 'standby'} s-${w.status}">
         <div class="wan-head" ${act} ${act ? 'role="button" tabindex="0"' : ''}>
           <ha-icon class="wico" icon="${ICON.wan}"></ha-icon>
-          <span class="nm"><span class="nt">${esc(w.name)}</span><span class="tag">${w.primary ? 'aktiv' : 'Backup'}</span></span>
+          <span class="nm"><span class="nt">${esc(w.name)}</span>${w.role ? `<span class="tag">${w.role}</span>` : ''}</span>
           ${w.value ? `<span class="val">${esc(w.value)}</span>` : ''}
           ${w.status !== 'none' ? '<span class="dot"></span>' : ''}
           ${body ? `<span class="chev">${open ? '▴' : '▾'}</span>` : ''}
@@ -640,6 +656,7 @@ UnifiNetzplanCard.styles = `
     background: var(--unp-tile); border: 1px solid var(--unp-tile-line); flex: 1 1 210px; min-width: 0; }
   .wan.primary { border-color: color-mix(in srgb, var(--unp-ok) 24%, transparent); }
   .wan.standby { border-style: dashed; }
+  .wan.down { border-color: color-mix(in srgb, var(--unp-bad) 24%, transparent); }
   .wan-head { display: flex; align-items: center; gap: 9px; min-height: 26px; cursor: pointer; }
   .wan-head .nm { flex: 1; }
   .wico { --mdc-icon-size: 18px; color: var(--unp-info); flex: none; }
@@ -685,6 +702,7 @@ UnifiNetzplanCard.styles = `
   .tag { flex: none; font-size: 10.5px; font-weight: 700; padding: 1px 6px; border-radius: 6px; color: var(--unp-muted); border: 1px solid var(--unp-line); }
   .tag.mesh { color: var(--unp-warn); border-color: color-mix(in srgb, var(--unp-warn) 24%, transparent); }
   .wan.primary .tag { color: var(--unp-ok); border-color: color-mix(in srgb, var(--unp-ok) 24%, transparent); }
+  .wan.down .tag { color: var(--unp-bad); border-color: color-mix(in srgb, var(--unp-bad) 24%, transparent); }
 
   .pill { display: inline-flex; align-items: center; gap: 4px; font-size: 12.5px; font-weight: 700; padding: 4px 9px; border-radius: 10px;
     color: var(--unp-ok); background: color-mix(in srgb, var(--unp-ok) 12%, transparent); border: 1px solid color-mix(in srgb, var(--unp-ok) 24%, transparent); cursor: pointer; white-space: nowrap; font-variant-numeric: tabular-nums; }

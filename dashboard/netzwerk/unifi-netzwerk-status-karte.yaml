@@ -17,7 +17,10 @@
 #   Kopf     Icon-Kachel + "Netzwerk" + Badge (alles ok / n Stoerung(en))
 #            Unterzeile: Geraete online · inaktiv · Firmware-Status
 #   Hinweise je gestoertem Geraet bzw. je Leitung ohne Internet, mit Dauer
-#   Chips    aktive Leitung mit Latenz · Durchsatz live · Clients WLAN/LAN
+#   Chips    genutzte Leitung mit Latenz · Durchsatz live · Clients WLAN/LAN
+#
+# Welche Leitung den Verkehr traegt, sagt sensor.netzwerk_aktive_leitung
+# (wan-umschaltung-konfig.yaml): wan1, wan2, umschaltung oder keine.
 #
 # Geraete und Clients zaehlt die Karte genau wie der Netzplan
 # (unifi-netzplan-card.js): alle Geraete der UniFi-Integration mit
@@ -25,8 +28,8 @@
 # ap_mac). Neue oder ausgemusterte Geraete brauchen deshalb keine Pflege
 # dieser Datei, und Statuskarte und Netzplan zeigen dieselben Zahlen.
 #
-# Farben: gruen = alles ok, gelb = Geraet gestoert oder Backup-Leitung ohne
-# Internet, rot = Hauptleitung ohne Internet.
+# Farben: gruen = alles ok, gelb = Geraet oder eine Leitung gestoert, das
+# Internet laeuft ueber die andere, rot = kein Internet.
 #
 # ┌────────────── ENTITÄTEN PRÜFEN ───────────────────────────────────────────┐
 # │ variables.inactive und variables.exclude_clients wie inactive bzw. das     │
@@ -53,13 +56,17 @@ variables:
   # device_tracker, die nicht als Client zaehlen (z. B. das Modem einer Leitung)
   exclude_clients:
     - device_tracker.draytek_vigor_167
-  # Reihenfolge = Anzeige, primary = Leitung, die per Regel den Verkehr traegt
+  # genutzte Leitung: wan1, wan2, umschaltung oder keine
+  active: sensor.netzwerk_aktive_leitung
+  # Reihenfolge = Anzeige, id = Wert von active, primary = bevorzugte Leitung
   wans:
     - name: Glasfaser
+      id: wan2
       primary: true
       internet: binary_sensor.unifi_wan_192_168_1_1_default_unifi_wan2_internet
       latency: sensor.dream_machine_special_edition_cloudflare_wan2_latency
     - name: VDSL
+      id: wan1
       internet: binary_sensor.unifi_wan_192_168_1_1_default_unifi_wan1_internet
       latency: sensor.dream_machine_special_edition_cloudflare_wan_latency
   rx: sensor.unifi_wan_192_168_1_1_default_unifi_wan_download
@@ -103,20 +110,30 @@ custom_fields:
       }
 
       // --- Leitungen ---
-      let lineChip=null, worst='ok';
-      (variables.wans||[]).forEach((w,i)=>{
+      // Zustand des Sensors, nicht der Konfiguration: "primary" ist nur die
+      // bevorzugte Leitung und faerbt den Chip, wenn sie es gerade nicht ist.
+      const wans=variables.wans||[];
+      const aS=st[variables.active], act=aS?aS.state:'';
+      const isUp=(w)=>!st[w.internet] || st[w.internet].state==='on';
+      const none=act==='keine' || !wans.some(isUp);
+      const hang=act==='umschaltung' && Date.now()-Date.parse(aS.last_changed)>180000;
+      const swText=hang?'Umschaltung hängt':'Umschaltung läuft';
+      let lineChip={v:'–', u:'', l:'unbekannt', c:M}, worst='ok';
+      const down=wans.filter(w=>!isUp(w));
+      // Die Latenz faellt frueher aus als "internet": dann ist es die bevorzugte Leitung
+      if(act==='umschaltung' && !down.length) down.push(...wans.filter(w=>w.primary));
+      down.reverse().forEach(w=>{
         const s=st[w.internet];
-        const up=!s || s.state==='on';
-        if(!up){
-          const sev=w.primary?'bad':'warn';
-          problems.unshift({sev, text:`<b>${w.name}</b> ohne Internet · ${since(s.last_changed)}`});
-        }
-        if(up && !lineChip){
-          const l=st[w.latency]; const v=l?parseFloat(l.state):NaN;
-          lineChip={v:Number.isFinite(v)?Math.round(v):'–', u:'ms', l:`${w.name}${w.primary?' aktiv':' (Backup)'}`, c:w.primary?V:A};
-        }
+        const when=act==='umschaltung'?swText:s?since(s.last_changed):'';
+        problems.unshift({sev:none||hang?'bad':'warn', text:`<b>${w.name}</b> ohne Internet${when?` · ${when}`:''}`});
       });
-      if(!lineChip) lineChip={v:'–', u:'', l:'kein Internet', c:R};
+      const cur=wans.find(w=>w.id===act);
+      if(none) lineChip={v:'–', u:'', l:'kein Internet', c:R};
+      else if(act==='umschaltung') lineChip={v:'–', u:'', l:hang?'hängt':'Umschaltung', c:hang?R:A};
+      else if(cur){
+        const l=st[cur.latency]; const v=l?parseFloat(l.state):NaN;
+        lineChip={v:Number.isFinite(v)?Math.round(v):'–', u:Number.isFinite(v)?'ms':'', l:`${cur.name} aktiv`, c:cur.primary?V:A};
+      }
       if(problems.some(p=>p.sev==='bad')) worst='bad';
       else if(problems.length) worst='warn';
 
