@@ -25,7 +25,8 @@
 # Geraete und Clients zaehlt die Karte genau wie der Netzplan
 # (unifi-netzplan-card.js): alle Geraete der UniFi-Integration mit
 # Zustandssensor, Clients als device_tracker der Integration (WLAN = mit
-# ap_mac). Neue oder ausgemusterte Geraete brauchen deshalb keine Pflege
+# ap_mac), dazu die Clients ohne aktiven Tracker aus variables.clients
+# (unifi-kabel-clients-konfig.yaml). Neue oder ausgemusterte Geraete brauchen deshalb keine Pflege
 # dieser Datei, und Statuskarte und Netzplan zeigen dieselben Zahlen.
 #
 # Farben: gruen = alles ok, gelb = Geraet oder eine Leitung gestoert, das
@@ -56,6 +57,8 @@ variables:
   # device_tracker, die nicht als Client zaehlen (z. B. das Modem einer Leitung)
   exclude_clients:
     - device_tracker.draytek_vigor_167
+  # Sensor mit Attribut ohne_tracker, wie wired_entity im Netzplan
+  clients: sensor.unifi_kabel_clients
   # genutzte Leitung: wan1, wan2, umschaltung oder keine
   active: sensor.netzwerk_aktive_leitung
   # Reihenfolge = Anzeige, id = Wert von active, primary = bevorzugte Leitung
@@ -139,13 +142,23 @@ custom_fields:
 
       // --- Clients (wie Netzplan) ---
       let wlan=0, lan=0;
+      const tracked=new Set();
       for(const e of uni){
         if(!e.entity_id.startsWith('device_tracker.')) continue;
-        if(e.device_id && infraDev.has(e.device_id)) continue;
-        if(exclude.has(e.entity_id)) continue;
         const s=st[e.entity_id];
-        if(!s || s.state!=='home') continue;
+        if(!s) continue;
+        if(s.attributes.mac) tracked.add(String(s.attributes.mac).toLowerCase());
+        if(e.device_id && infraDev.has(e.device_id)) continue;
+        if(exclude.has(e.entity_id) || s.state!=='home') continue;
         if(s.attributes.ap_mac) wlan++; else lan++;
+      }
+      // Verbundene Clients, deren Tracker die Integration deaktiviert angelegt hat
+      const cS=st[variables.clients], extra=cS && cS.attributes.ohne_tracker;
+      for(const u of Array.isArray(extra)?extra:[]){
+        const mac=String((u && u.mac)||'').toLowerCase();
+        if(!mac || tracked.has(mac)) continue;
+        tracked.add(mac);
+        if(u.wlan) wlan++; else lan++;
       }
 
       // --- Firmware ---

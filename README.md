@@ -275,9 +275,12 @@ standardmäßig stündlich.
 
 Optional: das Paket `unifi-kabel-clients-konfig.yaml`. Es fragt alle 5 Minuten
 die Controller-API ab und legt `sensor.unifi_kabel_clients` mit Switch und Port
-je Kabel-Client an, was die offizielle Integration nicht liefert. Einbinden
-unter `homeassistant: packages:` in der `configuration.yaml`; URL und lokaler
-API-Schlüssel stehen in der `secrets.yaml` (Details im Dateikopf).
+je Kabel-Client an, was die offizielle Integration nicht liefert. Außerdem
+nennt es verbundene Clients, deren Tracker die Integration deaktiviert angelegt
+hat (Standard bei neuen Geräten), damit sie ohne Handarbeit im Netzplan
+erscheinen. Einbinden unter `homeassistant: packages:` in der
+`configuration.yaml`; URL und lokaler API-Schlüssel stehen in der
+`secrets.yaml` (Details im Dateikopf).
 
 ### UniFi UNAS Pro
 
