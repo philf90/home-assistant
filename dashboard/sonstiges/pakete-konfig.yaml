@@ -141,6 +141,12 @@
 # history" einschalten, sonst zeigt die View keinen Verlauf (und bei DHL
 # fehlt die Adresse fuer den Kartenknopf).
 #
+# Neu am 02.01.2027 (Amazon 1.11.0): sensor.pakete_stopps,
+# sensor.pakete_amazon_fotos und die Automation "Pakete: Amazon-Zustellfoto"
+# lesen bei Amazon extra statt raw und brauchen deshalb Amazon ab 1.11.0. raw
+# faellt in einer spaeteren Hauptversion weg; bis zur Umstellung der Automation
+# zeigt Home Assistant die Reparatur "Amazon: von raw zu extra wechseln". Zu
+# loeschen ist nichts.
 # Neu am 27.12.2026 (DHL 2.2.0): sensor.pakete_briefankundigung, der Schalter
 # input_boolean.pakete_meldung_brief und die Automation "Pakete: Brief
 # angekuendigt"; zu loeschen ist nichts.
@@ -174,9 +180,10 @@
 # Skript alles unter "paket_hinzufuegen:", bei der Automation der
 # Listeneintrag ohne "- " (ohne id, die vergibt die UI).
 #
-# Voraussetzung: Integrationen DHL, DPD, Hermes, GLS, UPS, Amazon und Parcel
-#                Aggregator (Marketplace, Familie ha-parcel-integrations), Home
-#                Assistant Companion App fuer die Meldungen.
+# Voraussetzung: Integrationen DHL, DPD, Hermes, GLS, UPS, Amazon (ab 1.11.0)
+#                und Parcel Aggregator (Marketplace, Familie
+#                ha-parcel-integrations), Home Assistant Companion App fuer die
+#                Meldungen.
 
 # Kein initial: Home Assistant stellt den letzten Zustand wieder her; initial
 # wuerde die Wahl auf der Karte bei jedem Neustart ueberschreiben.
@@ -227,11 +234,13 @@ template:
 
       # Stopps bis zur Zustellung, je Sendungsnummer, von Amazon, DHL und GLS.
       # Zwei Quellen je Dienst, die spaetere gewinnt:
-      #   sendung  raw der Paketliste (der Aggregator laesst raw weg, deshalb
-      #            die Sensoren der Integrationen, keine Entity-ID noetig);
-      #            Stand der letzten Abfrage
-      #     Amazon (README ha-amazon "Stops away", ab 0.9.0): raw.stops_away,
-      #       nur eigene Flotte, 0 heisst "du bist der naechste Halt"
+      #   sendung  Paketliste der Integration: bei Amazon extra, bei DHL und
+      #            GLS raw (der Aggregator laesst raw weg, deshalb die Sensoren
+      #            der Integrationen, keine Entity-ID noetig); Stand der letzten
+      #            Abfrage
+      #     Amazon (README ha-amazon "Stops away"): extra.stops_away (ab
+      #       1.11.0; raw faellt in einer spaeteren Hauptversion weg), nur
+      #       eigene Flotte, 0 heisst "du bist der naechste Halt"
       #     DHL (README ha-dhl "Stops away", ab 2.1.0): raw.stops_away und
       #       raw.stops_away_is_minimum, nur Deutschland und nur, wenn DHL das
       #       Live-Tracking freigibt (Paket im Konto, an den Kontoinhaber
@@ -250,6 +259,11 @@ template:
       #            ist der Tracker unavailable und zaehlt nicht. GLS fragt nur
       #            hier seinen Live-Dienst ab, deshalb kommen die Stopps in
       #            Deutschland nur mit der Option
+      # DHL (bis 2.4.0) und GLS (bis 2.2.3) kennen extra noch nicht. Bekommen
+      # sie es, reicht es nicht, hier raw durch extra zu ersetzen:
+      # extra.stops_away zaehlt den eigenen Stopp bei keinem Dienst mit (0 =
+      # naechster Stopp; EXTRA_FIELDS.md in ha-parcel-integrations/.github),
+      # raw und stops_remaining am Tracker zaehlen dort ab 1 (siehe oben).
       # 0 ohne "naechster" (DHL, GLS) ist nicht beschrieben und zaehlt nicht.
       # Je Nummer: n (Zahl wie vom Dienst), mindestens ("mehr als n"),
       # naechster (die Sendung ist der naechste Stopp, so wie der Dienst es
@@ -266,7 +280,7 @@ template:
           {%- for dom in ['amazon_orders', 'dhl', 'gls'] %}
             {%- for s in expand(integration_entities(dom) | select('match', 'sensor\.') | list) %}
               {%- for p in (s.attributes.get('parcels') or []) if p.get('status') == 'out_for_delivery' and p.get('barcode') %}
-                {%- set r = p.get('raw') or {} %}
+                {%- set r = p.get('extra' if dom == 'amazon_orders' else 'raw') or {} %}
                 {%- set n = r.get('stops_away') %}
                 {%- set mind = r.get('stops_away_is_minimum') is true %}
                 {%- set naechster = (n == 0) if dom == 'amazon_orders' else (n == 1 and not mind) %}
@@ -291,7 +305,7 @@ template:
             {%- for dom in ['amazon_orders', 'dhl', 'gls'] %}
               {%- for s in expand(integration_entities(dom) | select('match', 'sensor\.') | list) %}
                 {%- for p in (s.attributes.get('parcels') or []) if p.get('status') == 'out_for_delivery' and p.get('barcode') %}
-                  {%- set r = p.get('raw') or {} %}
+                  {%- set r = p.get('extra' if dom == 'amazon_orders' else 'raw') or {} %}
                   {%- set n = r.get('stops_away') %}
                   {%- set mind = r.get('stops_away_is_minimum') is true %}
                   {%- set naechster = (n == 0) if dom == 'amazon_orders' else (n == 1 and not mind) %}
@@ -404,10 +418,10 @@ template:
             {{ ns.m }}
 
       # Zustellfoto von Amazons eigener Flotte. Amazon legt es als Bild-
-      # Entitaet an und nennt sie in raw.delivery_photo_entity_id der
-      # zugestellten Sendung (README ha-amazon "Delivery photo", ab 0.8.0);
-      # der Aggregator laesst raw weg. Schluessel wie bei den Stopps. Das Foto
-      # bleibt, solange die Sendung in Amazons Liste "zugestellt" steht.
+      # Entitaet an und nennt sie in extra.delivery_photo_entity_id der
+      # zugestellten Sendung (README ha-amazon "Delivery photo", extra ab
+      # 1.11.0; ohne Foto fehlt das Feld). Schluessel wie bei den Stopps. Das
+      # Foto bleibt, solange die Sendung in Amazons Liste "zugestellt" steht.
       - name: Pakete Amazon Fotos
         unique_id: pakete_amazon_fotos
         icon: mdi:camera-outline
@@ -415,7 +429,7 @@ template:
           {%- set ns = namespace(m={}) %}
           {%- for s in expand(integration_entities('amazon_orders') | select('match', 'sensor\.') | list) %}
             {%- for p in (s.attributes.get('parcels') or []) if p.get('delivered') and p.get('barcode') %}
-              {%- set e = (p.get('raw') or {}).get('delivery_photo_entity_id') %}
+              {%- set e = (p.get('extra') or {}).get('delivery_photo_entity_id') %}
               {%- if e is string and e.startswith('image.') %}
                 {%- set ns.m = dict(ns.m, **{(p.barcode | string | regex_replace('\s', '') | upper): e}) %}
               {%- endif %}
@@ -427,7 +441,7 @@ template:
             {%- set ns = namespace(m={}) %}
             {%- for s in expand(integration_entities('amazon_orders') | select('match', 'sensor\.') | list) %}
               {%- for p in (s.attributes.get('parcels') or []) if p.get('delivered') and p.get('barcode') %}
-                {%- set e = (p.get('raw') or {}).get('delivery_photo_entity_id') %}
+                {%- set e = (p.get('extra') or {}).get('delivery_photo_entity_id') %}
                 {%- if e is string and e.startswith('image.') %}
                   {%- set ns.m = dict(ns.m, **{(p.barcode | string | regex_replace('\s', '') | upper): e}) %}
                 {%- endif %}
@@ -735,16 +749,16 @@ automation:
       der Tuer).
     mode: queued
     max: 10
-    # Ereignis der Amazon-Integration, nicht des Aggregators: nur dort steht
-    # raw.delivery_photo_entity_id. Die Bild-Entitaet existiert schon, wenn
-    # es feuert (README ha-amazon "Delivery photo", ab 0.8.0)
+    # Ereignis der Amazon-Integration mit extra.delivery_photo_entity_id (ab
+    # 1.11.0). Die Bild-Entitaet existiert schon, wenn es feuert (README
+    # ha-amazon "Delivery photo")
     triggers:
       - trigger: event
         event_type: amazon_orders_parcel_delivered
     # Kein Schluessel liest einen anderen: Home Assistant speichert variables
     # alphabetisch und rendert sie in dieser Reihenfolge
     variables:
-      foto: "{{ (trigger.event.data.get('raw') or {}).get('delivery_photo_entity_id') or '' }}"
+      foto: "{{ (trigger.event.data.get('extra') or {}).get('delivery_photo_entity_id') or '' }}"
       inhalt: "{{ (trigger.event.data.get('contents') or '') | string | trim | truncate(60, False, '…', 0) }}"
       name: "{{ [trigger.event.data.get('sender') or '', trigger.event.data.get('barcode') or ''] | map('string') | select | join(' · ') or 'Sendung' }}"
       ziel: /dashboard-home/pakete
